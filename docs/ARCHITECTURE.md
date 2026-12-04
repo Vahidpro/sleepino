@@ -15,9 +15,22 @@
 - Reserved spans are clipped, merged, and unioned before subtraction. Remaining free time intersects free spans with `[now, end)`. Past weeks have zero remaining time; future weeks have all their free time remaining.
 - The stacked visualization partitions overlaps in this order: sleep → work → exercise → free. This makes its segment sum equal the actual window length. Workday counts use scheduled work independently of chart precedence.
 
-## Persistence and integration
+## Data persistence & upgrades
 
-DataStore holds configuration and the durable active reminder session; Room holds reported bedtime and routine-completion history. Initial database schema is v1 and is checked in. Future upgrades must add explicit migrations rather than destructive fallback.
+DataStore holds configuration and the durable active reminder session. Room holds reported bedtime and routine-completion history. Upgrading the app must preserve all schedules, preferences, and history.
+
+Every Room schema change must bump the database version, ship an explicit `Migration`, commit the new exported schema JSON alongside the previous versions, and add a migration test. `fallbackToDestructiveMigration` and its variants are forbidden. Version 2 adds the manual and off-schedule flags, with both defaulting to false for existing bedtime entries.
+
+New fields in `Configuration`, `SleepRecord`, and `Backup` must be additive and declare defaults. JSON decoding relies on `ignoreUnknownKeys` so readers can tolerate additional fields. Old backups must keep importing. Additive bedtime flags keep the backup format at schema version 1.
+
+Upgrade checklist
+
+- Bump the Room version and register the explicit migration with the production builder.
+- Commit the generated schema and retain the earlier schemas.
+- Test the migration with rows from the previous version and verify that the data survives.
+- Test importing an older backup when a serialized model changes.
+
+## Android integration
 
 The scheduler maintains one next Android alarm and recalculates after each event or configuration change. Alarm payloads carry a configuration fingerprint; stale events are rejected. Boot, package update, clock, timezone, and exact-access broadcasts trigger reconstruction. A 12-hour WorkManager sweep is recovery, not the primary timer.
 

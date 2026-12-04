@@ -10,7 +10,7 @@ import pasac.sleepino.data.*
 import java.time.Clock
 import javax.inject.Singleton
 @Module @InstallIn(SingletonComponent::class) object AppModule {
- @Provides @Singleton fun database(@ApplicationContext context: Context): SleepDatabase = Room.databaseBuilder(context,SleepDatabase::class.java,"sleep-time.db").build()
+ @Provides @Singleton fun database(@ApplicationContext context: Context): SleepDatabase = Room.databaseBuilder(context,SleepDatabase::class.java,"sleep-time.db").addMigrations(MIGRATION_1_2).build()
  @Provides fun history(db: SleepDatabase) = db.history()
  @Provides @Singleton fun clock(): Clock = Clock.systemUTC()
 }

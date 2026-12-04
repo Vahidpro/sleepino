@@ -2,6 +2,7 @@ package pasac.sleepino.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.Resources
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -91,11 +92,7 @@ internal fun sectionExit(reduced: Boolean): ExitTransition = if (reduced) ExitTr
 
 @OptIn(ExperimentalTextApi::class)
 internal fun appTypography(persian: Boolean): Typography {
- val font = if (!persian) FontFamily.SansSerif else FontFamily(
-  Font(R.font.estedad,FontWeight.Normal),Font(R.font.estedad,FontWeight.Medium),
-  Font(R.font.estedad,FontWeight.SemiBold),Font(R.font.estedad,FontWeight.Bold),
-  Font(R.font.estedad,FontWeight.Black,variationSettings=FontVariation.Settings(FontVariation.weight(FontWeight.Black.weight)))
- )
+ val font = if (persian) pasac.sleepino.sky.estedad else FontFamily.SansSerif
  val base = Typography()
  return Typography(
   displayLarge=base.displayLarge.copy(fontFamily=font,fontWeight=FontWeight.Medium,fontFeatureSettings="tnum"),
@@ -133,17 +130,19 @@ fun number(value: Any, locale: Locale): String {
  } else text
 }
 
-fun duration(context: Context, seconds: Long, p: Preferences): String {
+fun duration(context: Context, seconds: Long, p: Preferences): String = duration(context.resources, seconds, p)
+
+internal fun duration(resources: Resources, seconds: Long, p: Preferences): String {
  val min = seconds.coerceAtLeast(0)/60
- val locale = context.resources.configuration.locales[0]
+ val locale = resources.configuration.locales[0]
  val hours = min / 60
  val minutes = min % 60
  val hoursText = number(hours, p, locale)
  val minutesText = number(minutes, p, locale)
  return when {
-  minutes == 0L -> context.getString(R.string.hours_only, hoursText)
-  hours == 0L -> context.getString(R.string.minutes_only, minutesText)
-  else -> context.getString(R.string.hours_minutes, hoursText, minutesText)
+  minutes == 0L -> resources.getString(R.string.hours_only, hoursText)
+  hours == 0L -> resources.getString(R.string.minutes_only, minutesText)
+  else -> resources.getString(R.string.hours_minutes, hoursText, minutesText)
  }
 }
 fun clockText(time: Instant, p: Preferences, locale: Locale): String = number(DateTimeFormatter.ofPattern(if(p.clock24) "HH:mm" else "h:mm a",locale).withZone(p.zone()).format(time),p,locale)

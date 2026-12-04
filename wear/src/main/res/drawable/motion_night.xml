@@ -1,0 +1,4 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/scene_night">
+    <target android:name="motion" android:animation="@animator/sky_twinkle" />
+</animated-vector>

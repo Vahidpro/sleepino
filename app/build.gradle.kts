@@ -37,10 +37,12 @@ android {
  packaging { resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}") }
  lint { abortOnError = true; checkReleaseBuilds = true }
  testOptions { unitTests.isIncludeAndroidResources = true }
+ sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
  implementation(project(":core"))
+ implementation(project(":sky"))
  implementation(platform(libs.compose.bom)); androidTestImplementation(platform(libs.compose.bom))
  implementation("androidx.compose.material3:material3")
  implementation("androidx.compose.material:material-icons-extended")
@@ -60,6 +62,7 @@ dependencies {
  implementation("androidx.glance:glance-appwidget:1.1.1")
  implementation("androidx.glance:glance-material3:1.1.1")
  testImplementation(libs.junit)
+ androidTestImplementation(libs.room.testing)
  androidTestImplementation("androidx.test.ext:junit:1.3.0")
  androidTestImplementation("androidx.test:runner:1.7.0")
  androidTestImplementation("androidx.compose.ui:ui-test-junit4")

@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import pasac.sleepino.wear.WatchConnectionDialog
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -79,7 +80,7 @@ fun PageHeader(title: Int, onBack: () -> Unit) {
  }
 }
 
-private enum class SettingsModal { REMINDERS, DND, APPS, TIMEZONE, LICENSES }
+private enum class SettingsModal { REMINDERS, DND, APPS, TIMEZONE, LICENSES, WATCH }
 
 @Composable
 fun SettingsScreen(
@@ -378,6 +379,14 @@ internal fun SettingsContent(
    HomeScreenDisplaySection(p = p, onPrefs = ::prefs)
   }
 
+  item(key = "watch", contentType = "group") {
+   SettingsSection(R.string.watch_settings) {
+    SettingsLink(R.string.watch_connection, subtitle = stringResource(R.string.watch_connection_subtitle)) {
+     activeModal = SettingsModal.WATCH
+    }
+   }
+  }
+
   // Group 5: Permissions & Reliability
   item(key = "permissions", contentType = "group") {
    SettingsSection(R.string.permissions_and_reliability) {
@@ -488,6 +497,7 @@ internal fun SettingsContent(
    onDismiss = { activeModal = null }
   )
   SettingsModal.LICENSES -> LicensesSheet(onDismiss = { activeModal = null })
+  SettingsModal.WATCH -> WatchConnectionDialog(onDismiss = { activeModal = null })
   null -> {}
  }
 

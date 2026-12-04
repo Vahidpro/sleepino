@@ -14,7 +14,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import pasac.sleepino.R
 import pasac.sleepino.core.ActiveSession
 import pasac.sleepino.core.Preferences
+import pasac.sleepino.core.SkyPhase
 import pasac.sleepino.core.ThemeMode
+import pasac.sleepino.sky.SkyIllustration
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -174,7 +176,7 @@ class PresentationTest {
   val phase = mutableStateOf(SkyPhase.DAWN)
   compose.setContent {
    SleepTheme(Preferences()) {
-    SkyIllustration(phase = phase.value, modifier = Modifier.fillMaxSize())
+    SkyIllustration(phase = phase.value, reduced = LocalReducedMotion.current, modifier = Modifier.fillMaxSize())
    }
   }
   SkyPhase.entries.forEach { target ->

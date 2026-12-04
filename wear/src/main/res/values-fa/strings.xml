@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">اسلیپینو</string>
+    <string name="until_bedtime">مونده تا خواب</string>
+    <string name="wind_down">آماده شو برای خواب</string>
+    <string name="past_bedtime">از وقت خوابت گذشته</string>
+    <string name="snoozed">خواب به تعویق افتاد</string>
+    <string name="resting">خوب بخوابی</string>
+    <string name="sleep_confirmed">وقت خوابت ثبت شد</string>
+    <string name="bedtime_at">وقت خواب %1$s</string>
+    <string name="snoozed_until">تعویق تا %1$s</string>
+    <string name="no_plan">زمان خواب رو روی گوشی تنظیم کن</string>
+    <string name="open_sleepino">باز کردن اسلیپینو</string>
+    <string name="connect_phone">اتصال به گوشی</string>
+    <string name="connect_help">در تنظیمات اسلیپینو روی گوشی، بخش Wear OS رو باز کن و کد اتصال بگیر.</string>
+    <string name="grant_bluetooth">اجازه دسترسی بلوتوث</string>
+    <string name="no_phones">بلوتوث رو روشن کن و ساعت رو با گوشی جفت کن.</string>
+    <string name="paired_device">دستگاه جفت شده %1$s</string>
+    <string name="pairing_code">کد اتصال</string>
+    <string name="connect">اتصال</string>
+    <string name="sync">همگام سازی</string>
+    <string name="syncing">در حال اتصال…</string>
+    <string name="synced">به‌روز شد</string>
+    <string name="sync_unavailable">اتصال ساعت رو روی گوشی باز کن، همگام سازی رو فعال کن و دوباره امتحان کن.</string>
+    <string name="pairing_rejected">روی گوشی یه کد اتصال جدید بگیر.</string>
+    <string name="update_phone">اسلیپینو رو روی گوشی به روز کن.</string>
+    <string name="action_rejected">برنامه خواب عوض شده یا این گزینه الان در دسترس نیست.</string>
+    <string name="go_to_sleep">میرم بخوابم</string>
+    <string name="snooze">تعویق</string>
+    <string name="cancel_snooze">لغو تعویق</string>
+    <string name="undo">لغو ثبت خواب</string>
+    <string name="back">برگشت</string>
+    <string name="widget_description">شمارش معکوس تا وقت خواب</string>
+    <string name="bedtime_time_parts">%1$s و %2$s</string>
+    <plurals name="bedtime_hours">
+        <item quantity="one">%1$s ساعت</item>
+        <item quantity="other">%1$s ساعت</item>
+    </plurals>
+    <plurals name="bedtime_minutes">
+        <item quantity="one">%1$s دقیقه</item>
+        <item quantity="other">%1$s دقیقه</item>
+    </plurals>
+</resources>

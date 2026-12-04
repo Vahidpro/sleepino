@@ -12,7 +12,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,12 +25,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -43,7 +49,12 @@ import java.time.*
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.absoluteValue
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -56,7 +67,7 @@ internal data class WeekReport(
  val projectedBudget: Pair<TimeBudget, List<Pair<LocalDate, TimeBudget>>>?,
 )
 
-private enum class DayAdherenceStatus { ON_TIME, EARLY, LATE, MISSED, UPCOMING }
+private enum class DayAdherenceStatus { ON_TIME, EARLY, LATE, OFF_SCHEDULE, MISSED, UPCOMING }
 
 @Composable
 fun StatisticsScreen(
@@ -70,13 +81,15 @@ fun StatisticsScreen(
  val reduced = LocalReducedMotion.current
  var selectedWeekDay by rememberSaveable { mutableStateOf<Long?>(null) }
  var choosingWeek by rememberSaveable { mutableStateOf(false) }
+ var entryDay by rememberSaveable { mutableStateOf<Long?>(null) }
+ var editKey by rememberSaveable { mutableStateOf<String?>(null) }
  val currentWeek = TimeEngine.weekStart(s.now.atZone(p.zone()).toLocalDate(), p.weekStart)
  val first = selectedWeekDay?.let { TimeEngine.weekStart(LocalDate.ofEpochDay(it), p.weekStart) } ?: currentWeek
  val isCurrent = first == currentWeek
  fun selectWeek(week: LocalDate) { selectedWeekDay = week.takeUnless { it == currentWeek }?.toEpochDay() }
 
- val report = key(first, currentWeek, s.config, s.history, s.holidayRevision) {
-  val loaded by produceState<WeekReport?>(null) {
+ val report = key(first, currentWeek, s.config, s.holidayRevision) {
+  val loaded by produceState<WeekReport?>(null, s.history) {
    value = withContext(Dispatchers.Default) {
     val end = first.plusWeeks(1)
     val records = s.history.filter { record ->
@@ -85,8 +98,10 @@ fun StatisticsScreen(
      date in first..<end
     }
     val schedule = (0L..6L).mapNotNull { TimeEngine.sleep(s.config, first.plusDays(it)) }
-    val onTime = records.count { (it.confirmed - it.scheduled).absoluteValue <= 900_000L }
-    val average = if (records.isEmpty()) null else records.asSequence().map { it.confirmed - it.scheduled }.average().toLong() / 60_000L
+    val scheduledRecords = records.filterNot { it.unscheduled }
+    val onTime = scheduledRecords.count { (it.confirmed - it.scheduled).absoluteValue <= 900_000L }
+    val average = scheduledRecords.takeIf { it.isNotEmpty() }
+     ?.map { it.confirmed - it.scheduled }?.average()?.toLong()?.div(60_000L)
     val budget = if (isCurrent) null else {
      val at = (if (first < currentWeek) end else first).atStartOfDay(p.zone()).toInstant()
      val days = (0L..6L).map {
@@ -102,7 +117,8 @@ fun StatisticsScreen(
  }
  val records = report?.records.orEmpty()
  val budget = if (isCurrent) s.week to s.days else report?.projectedBudget
- val expected = report?.scheduled.orEmpty().filter { it.start <= s.now }.map { it.key }.toSet() + records.map { it.key }
+ val expected = (report?.scheduled.orEmpty().filter { it.start <= s.now }.map { it.key }.toSet() +
+  records.filterNot { it.unscheduled }.map { it.key }) - records.filter { it.unscheduled }.map { it.key }.toSet()
  val rate = if (expected.isEmpty()) null else report?.let { it.onTime * 100 / expected.size }
 
  LazyColumn(
@@ -178,8 +194,18 @@ fun StatisticsScreen(
    item(key = "history", contentType = "history") {
     BedtimeLogCard(
      records = records,
+     scheduled = report.scheduled,
+     now = s.now,
      p = p,
      locale = locale,
+     onAdd = { date ->
+      editKey = null
+      entryDay = (date ?: ManualEntry.defaultDate(s.config, s.now)).toEpochDay()
+     },
+     onEdit = { record ->
+      editKey = record.key
+      entryDay = LocalDate.parse(record.ownerDate).toEpochDay()
+     },
      modifier = Modifier.widthIn(max = 780.dp).fillMaxWidth().then(if (reduced) Modifier else Modifier.animateItem())
     )
    }
@@ -194,6 +220,22 @@ fun StatisticsScreen(
    onSelect = ::selectWeek,
    onDismiss = { choosingWeek = false }
   )
+ }
+ entryDay?.let { epochDay ->
+  val record = editKey?.let { key -> s.history.firstOrNull { it.key == key } }
+  if (editKey == null || record != null) {
+   ManualBedtimeSheet(
+    date = LocalDate.ofEpochDay(epochDay),
+    record = record,
+    s = s,
+    vm = vm,
+    onSaved = { date ->
+     val week = TimeEngine.weekStart(date, p.weekStart)
+     if (week != first) selectWeek(week)
+    },
+    onDismiss = { entryDay = null; editKey = null }
+   )
+  }
  }
 }
 
@@ -252,6 +294,7 @@ internal fun AdherenceCard(
     val record = records.firstOrNull { it.ownerDate == date.toString() }
     val occurrence = scheduled.firstOrNull { it.owner == date }
     val status = when {
+     record?.unscheduled == true -> DayAdherenceStatus.OFF_SCHEDULE
      record != null -> {
       val diff = record.confirmed - record.scheduled
       when {
@@ -267,12 +310,12 @@ internal fun AdherenceCard(
      DayAdherenceStatus.ON_TIME -> FreeColor
      DayAdherenceStatus.EARLY -> EarlyColor
      DayAdherenceStatus.LATE -> LateColor
-     DayAdherenceStatus.MISSED -> MaterialTheme.colorScheme.onSurfaceVariant
+     DayAdherenceStatus.OFF_SCHEDULE, DayAdherenceStatus.MISSED -> MaterialTheme.colorScheme.onSurfaceVariant
      DayAdherenceStatus.UPCOMING -> MaterialTheme.colorScheme.surfaceVariant
     }
     val cellBg by animateColorAsState(
      when (status) {
-      DayAdherenceStatus.ON_TIME, DayAdherenceStatus.EARLY, DayAdherenceStatus.LATE -> tint.copy(alpha = 0.18f)
+      DayAdherenceStatus.ON_TIME, DayAdherenceStatus.EARLY, DayAdherenceStatus.LATE, DayAdherenceStatus.OFF_SCHEDULE -> tint.copy(alpha = 0.18f)
       DayAdherenceStatus.MISSED -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
       DayAdherenceStatus.UPCOMING -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
      },
@@ -304,7 +347,7 @@ internal fun AdherenceCard(
       Text(weekdayLetter, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       Text(dayNumber, style = MaterialTheme.typography.labelLarge)
       when (status) {
-       DayAdherenceStatus.ON_TIME, DayAdherenceStatus.EARLY, DayAdherenceStatus.LATE -> {
+       DayAdherenceStatus.ON_TIME, DayAdherenceStatus.EARLY, DayAdherenceStatus.LATE, DayAdherenceStatus.OFF_SCHEDULE -> {
         Box(Modifier.size(6.dp).background(tint, CircleShape))
        }
        DayAdherenceStatus.MISSED -> {
@@ -341,14 +384,19 @@ internal fun AdherenceCard(
     val line = if (record != null) {
      val planned = clockText(Instant.ofEpochMilli(record.scheduled), p, locale)
      val reported = clockText(Instant.ofEpochMilli(record.confirmed), p, locale)
-     val diffMin = (record.confirmed - record.scheduled) / 60_000L
-     val delta = when {
-      diffMin.absoluteValue <= 15L -> stringResource(R.string.delta_on_time)
-      diffMin < 0 -> stringResource(R.string.delta_early, number(diffMin.absoluteValue, p, locale))
-      else -> stringResource(R.string.delta_late, number(diffMin, p, locale))
+     val base = if (record.unscheduled) {
+      val time = stringResource(R.string.log_off_schedule_time, reported, planned)
+      "$header · $time (${stringResource(R.string.log_off_schedule)})"
+     } else {
+      val diffMin = (record.confirmed - record.scheduled) / 60_000L
+      val delta = when {
+       diffMin.absoluteValue <= 15L -> stringResource(R.string.delta_on_time)
+       diffMin < 0 -> stringResource(R.string.delta_early, number(diffMin.absoluteValue, p, locale))
+       else -> stringResource(R.string.delta_late, number(diffMin, p, locale))
+      }
+      val arrow = stringResource(R.string.time_arrow, planned, reported)
+      "$header · $arrow ($delta)"
      }
-     val arrow = stringResource(R.string.time_arrow, planned, reported)
-     val base = "$header · $arrow ($delta)"
      if (record.snoozes > 0) "$base · ${stringResource(R.string.snoozed_count, number(record.snoozes, p, locale))}" else base
     } else if (occurrence != null) {
      stringResource(R.string.day_inspect_missed, header, clockText(occurrence.start, p, locale))
@@ -577,68 +625,236 @@ internal fun WeeklyCard(
 @Composable
 internal fun BedtimeLogCard(
  records: List<BedtimeEntity>,
+ scheduled: List<SleepOccurrence>,
+ now: Instant,
  p: Preferences,
  locale: Locale,
+ onAdd: (LocalDate?) -> Unit,
+ onEdit: (BedtimeEntity) -> Unit,
  modifier: Modifier = Modifier
 ) {
+ val zone = p.zone()
+ val today = now.atZone(zone).toLocalDate()
+ val logged = records.associateBy { LocalDate.parse(it.ownerDate) }
+  .filter { (date, record) -> date <= today && Instant.ofEpochMilli(record.confirmed) <= now }
+ val missed = scheduled.filter { it.start < now && it.owner !in logged }.associateBy { it.owner }
+ val nights = (logged.keys + missed.keys).sortedDescending()
+ val summary = remember(logged, zone) {
+  val times = logged.values.filterNot { it.unscheduled }.map {
+   val time = Instant.ofEpochMilli(it.confirmed).atZone(zone)
+   time.hour * 60 + time.minute
+  }
+  if (times.size >= 2) bedtimeSummary(times) else null
+ }
+
  Panel(modifier) {
-  Text(stringResource(R.string.reported_history), style = MaterialTheme.typography.titleLarge)
-  if (records.isEmpty()) {
+  Row(
+   Modifier.fillMaxWidth(),
+   verticalAlignment = Alignment.CenterVertically,
+   horizontalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
+   Text(stringResource(R.string.reported_history), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+   TextButton(onClick = { onAdd(null) }, modifier = Modifier.heightIn(min = 48.dp)) {
+    AppIcon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(4.dp))
+    Text(stringResource(R.string.log_add_manual))
+   }
+  }
+  if (summary != null) {
+   val (mean, earliest, latest) = summary
+   Text(
+    stringResource(R.string.log_avg_range, minutesText(mean, p, locale), minutesText(earliest, p, locale), minutesText(latest, p, locale)),
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant
+   )
+  }
+  if (nights.isEmpty()) {
    Text(stringResource(R.string.no_history), color = MaterialTheme.colorScheme.onSurfaceVariant)
   } else {
    Column {
-    records.forEachIndexed { index, record ->
+    nights.forEachIndexed { index, date -> key(date) {
      if (index > 0) {
       HorizontalDivider(
        Modifier.padding(vertical = 10.dp),
        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
       )
      }
-     val delayMs = record.confirmed - record.scheduled
-     val delayMin = delayMs / 60_000L
-     val dotColor = when {
-      delayMs.absoluteValue <= 900_000L -> FreeColor
-      delayMs < 0 -> EarlyColor
-      else -> LateColor
+     val record = logged[date]
+     if (record != null) {
+      RecordedBedtimeRow(date, record, p, locale) { onEdit(record) }
+     } else {
+      MissedBedtimeRow(date, missed.getValue(date).start, p, locale) { onAdd(date) }
      }
-     val statusText = when {
-      delayMs.absoluteValue <= 900_000L -> stringResource(R.string.on_time)
-      delayMs < 0 -> stringResource(R.string.log_early_short, number(delayMin.absoluteValue, p, locale))
-      else -> stringResource(R.string.log_late_short, number(delayMin, p, locale))
-     }
-     val date = LocalDate.parse(record.ownerDate)
-     val dateLabel = "${date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)}, ${dateText(date, p, locale, short = true)}"
-     val planned = clockText(Instant.ofEpochMilli(record.scheduled), p, locale)
-     val reported = clockText(Instant.ofEpochMilli(record.confirmed), p, locale)
-     val arrow = stringResource(R.string.time_arrow, planned, reported)
-     val subLine = if (record.snoozes > 0) {
-      "$arrow · ${stringResource(R.string.snoozed_count, number(record.snoozes, p, locale))}"
-     } else arrow
+    } }
+   }
+  }
+ }
+}
 
-     Row(
-      Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp)
-     ) {
-      Box(Modifier.size(8.dp).background(dotColor, CircleShape))
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-       Text(dateLabel, style = MaterialTheme.typography.titleSmall)
-       Text(subLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
-      Surface(
-       shape = RoundedCornerShape(10.dp),
-       color = dotColor.copy(alpha = 0.16f)
-      ) {
-       Text(
-        statusText,
-        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface
-       )
-      }
-     }
+private fun bedtimeSummary(times: List<Int>): Triple<Int, Int, Int> {
+ val minutesPerDay = 24 * 60
+ val radiansPerMinute = 2 * PI / minutesPerDay
+ val x = times.sumOf { cos(it * radiansPerMinute) }
+ val y = times.sumOf { sin(it * radiansPerMinute) }
+ val sorted = times.sorted()
+ // The largest gap is the segment outside the reported range.
+ val (end, start) = (sorted + (sorted.first() + minutesPerDay)).zipWithNext().maxBy { (a, b) -> b - a }
+ val midpoint = (start + (end - start).mod(minutesPerDay) / 2).mod(minutesPerDay)
+ val mean = if (x.absoluteValue + y.absoluteValue < 1e-9) midpoint
+  else (atan2(y, x) / radiansPerMinute).roundToInt().mod(minutesPerDay)
+ return Triple(mean, start.mod(minutesPerDay), end)
+}
+
+@Composable
+internal fun bedtimeNightTitle(date: LocalDate, locale: Locale): String =
+ stringResource(R.string.night_of, date.dayOfWeek.getDisplayName(TextStyle.FULL, locale))
+
+@Composable
+internal fun bedtimeNightDate(date: LocalDate, p: Preferences, locale: Locale): String {
+ val year = if (isJalali(p, locale)) PersianDates.fromGregorian(date).year else date.year
+ val fullDate = dateText(date, p, locale, short = true) + " " + number(year, p, locale)
+ return stringResource(R.string.weekday_date, bedtimeNightTitle(date, locale), fullDate)
+}
+
+@Composable
+private fun bedtimeStatusText(delayMs: Long, unscheduled: Boolean, p: Preferences, preview: Boolean = false): String = when {
+ unscheduled -> stringResource(R.string.log_off_schedule)
+ delayMs.absoluteValue <= 900_000L -> stringResource(R.string.log_on_time)
+ else -> {
+  val length = duration(LocalResources.current, delayMs.absoluteValue / 1000L, p)
+  val label = if (delayMs < 0) {
+   if (preview) R.string.log_early_preview else R.string.log_early
+  } else {
+   if (preview) R.string.log_late_preview else R.string.log_late
+  }
+  stringResource(label, length)
+ }
+}
+
+@Composable
+private fun bedtimeStatusColor(delayMs: Long, unscheduled: Boolean): Color = when {
+ unscheduled -> MaterialTheme.colorScheme.onSurfaceVariant
+ delayMs.absoluteValue <= 900_000L -> FreeColor
+ delayMs < 0 -> EarlyColor
+ else -> LateColor
+}
+
+@Composable
+internal fun BedtimeStatusChip(delayMs: Long, unscheduled: Boolean, p: Preferences, preview: Boolean = false) {
+ BedtimeLabel(bedtimeStatusText(delayMs, unscheduled, p, preview), bedtimeStatusColor(delayMs, unscheduled))
+}
+
+@Composable
+private fun BedtimeLabel(label: String, color: Color) {
+ Surface(shape = RoundedCornerShape(10.dp), color = color.copy(alpha = 0.16f)) {
+  Text(label, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+ }
+}
+
+@Composable
+private fun RecordedBedtimeRow(
+ date: LocalDate,
+ record: BedtimeEntity,
+ p: Preferences,
+ locale: Locale,
+ onEdit: () -> Unit
+) {
+ val delayMs = record.confirmed - record.scheduled
+ val color = bedtimeStatusColor(delayMs, record.unscheduled)
+ val confirmed = Instant.ofEpochMilli(record.confirmed)
+ val planned = clockText(Instant.ofEpochMilli(record.scheduled), p, locale)
+ val slept = clockText(confirmed, p, locale)
+ val times = if (record.unscheduled) {
+  stringResource(R.string.log_off_schedule_time, slept, planned)
+ } else stringResource(R.string.time_arrow, stringResource(R.string.log_planned, planned), stringResource(R.string.log_slept, slept))
+ val nextDay = if (confirmed.atZone(p.zone()).toLocalDate() > date) stringResource(R.string.log_next_day) else null
+ val snoozed = if (record.snoozes > 0) stringResource(R.string.snoozed_count, number(record.snoozes, p, locale)) else null
+ val manual = if (record.manual) stringResource(R.string.log_manual) else null
+ val status = bedtimeStatusText(delayMs, record.unscheduled, p)
+ val description = listOfNotNull(bedtimeNightDate(date, p, locale), times, nextDay, status, snoozed, manual).joinToString(" · ")
+ Row(
+  Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+   .clickable(role = Role.Button, onClick = onEdit)
+   .semantics(mergeDescendants = true) { contentDescription = description }
+   .padding(vertical = 4.dp),
+  verticalAlignment = Alignment.CenterVertically,
+  horizontalArrangement = Arrangement.spacedBy(12.dp)
+ ) {
+  BedtimeDateBlock(date, p, locale, color)
+  Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+   val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+   FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    if (record.unscheduled) {
+     BedtimeClock(Icons.Rounded.Bedtime, slept)
+     Text("·", style = MaterialTheme.typography.bodySmall, color = neutral)
+     BedtimeClock(Icons.Rounded.Schedule, planned)
+    } else {
+     BedtimeClock(Icons.Rounded.Schedule, planned)
+     Text(stringResource(R.string.time_arrow, "", "").trim(), style = MaterialTheme.typography.bodySmall, color = neutral)
+     BedtimeClock(Icons.Rounded.Bedtime, slept)
     }
    }
+   FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    BedtimeLabel(status, color)
+    if (nextDay != null) BedtimeLabel(nextDay, neutral)
+    if (manual != null) BedtimeLabel(manual, neutral)
+    if (snoozed != null) BedtimeLabel("⏰ $snoozed", neutral)
+   }
+  }
+ }
+}
+
+@Composable
+private fun BedtimeClock(icon: ImageVector, time: String) {
+ Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+  val color = MaterialTheme.colorScheme.onSurfaceVariant
+  AppIcon(icon, null, tint = color, modifier = Modifier.size(16.dp))
+  Text(time, style = MaterialTheme.typography.bodySmall, color = color)
+ }
+}
+
+@Composable
+private fun MissedBedtimeRow(date: LocalDate, start: Instant, p: Preferences, locale: Locale, onAdd: () -> Unit) {
+ val color = MaterialTheme.colorScheme.onSurfaceVariant
+ val planned = clockText(start, p, locale)
+ val detail = stringResource(R.string.log_not_recorded, planned)
+ val description = "${bedtimeNightDate(date, p, locale)} · $detail"
+ Row(
+  Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) { contentDescription = description },
+  verticalAlignment = Alignment.CenterVertically,
+  horizontalArrangement = Arrangement.spacedBy(12.dp)
+ ) {
+  BedtimeDateBlock(date, p, locale, color, missed = true)
+  FlowRow(
+   Modifier.weight(1f).alpha(0.75f),
+   horizontalArrangement = Arrangement.spacedBy(6.dp),
+   itemVerticalAlignment = Alignment.CenterVertically
+  ) {
+   Text(stringResource(R.string.missed), style = MaterialTheme.typography.bodySmall, color = color)
+   BedtimeClock(Icons.Rounded.Schedule, planned)
+  }
+  TextButton(onClick = onAdd, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.log_record)) }
+ }
+}
+
+@Composable
+private fun BedtimeDateBlock(date: LocalDate, p: Preferences, locale: Locale, tint: Color, missed: Boolean = false) {
+ val jalali = if (isJalali(p, locale)) PersianDates.fromGregorian(date) else null
+ val month = jalali?.let { jalaliMonthName(it.month, locale) } ?: date.month.getDisplayName(TextStyle.SHORT, locale)
+ val day = number(jalali?.day ?: date.dayOfMonth, p, locale)
+ val weekday = date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+ Surface(
+  shape = RoundedCornerShape(12.dp),
+  color = if (missed) Color.Transparent else tint.copy(alpha = 0.16f),
+  border = if (missed) BorderStroke(1.dp, tint.copy(alpha = 0.55f)) else null
+ ) {
+  Column(
+   Modifier.widthIn(min = 66.dp, max = 96.dp).padding(horizontal = 6.dp, vertical = 6.dp),
+   horizontalAlignment = Alignment.CenterHorizontally
+  ) {
+   Text(weekday, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+   Text("$day $month", style = MaterialTheme.typography.labelSmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
   }
  }
 }
@@ -789,13 +1005,14 @@ internal fun JalaliDatePickerDialog(
  highlightWeek: Boolean,
  todayActionLabel: Int,
  onSelect: (LocalDate) -> Unit,
- onDismiss: () -> Unit
+ onDismiss: () -> Unit,
+ maxDate: LocalDate? = null
 ) {
  val initialJalali = remember(initialDate) { PersianDates.fromGregorian(initialDate) }
  var jYear by remember { mutableIntStateOf(initialJalali.year) }
  var jMonth by remember { mutableIntStateOf(initialJalali.month) }
  var selectedDate by remember { mutableStateOf(initialDate) }
- val today = remember(p.zoneId) { LocalDate.now(p.zone()) }
+ val today = maxDate ?: remember(p.zoneId) { LocalDate.now(p.zone()) }
  val selectedWeek = remember(selectedDate, p.weekStart) { TimeEngine.weekStart(selectedDate, p.weekStart) }
  val weekdays = remember(p.weekStart) { List(7) { DayOfWeek.of((p.weekStart - 1 + it) % 7 + 1) } }
  val firstOfMonth = remember(jYear, jMonth) { PersianDates.toGregorian(jYear, jMonth, 1) }
@@ -844,6 +1061,7 @@ internal fun JalaliDatePickerDialog(
       onClick = {
        if (jMonth == 12) { jYear += 1; jMonth = 1 } else { jMonth += 1 }
       },
+      enabled = maxDate == null || firstOfMonth.plusDays(daysInMonth.toLong()) <= maxDate,
       modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
      ) {
       AppIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, R.string.next_week)
@@ -877,6 +1095,7 @@ internal fun JalaliDatePickerDialog(
          val isToday = cellDate == today
          Surface(
           onClick = { selectedDate = cellDate },
+          enabled = maxDate == null || cellDate <= maxDate,
           modifier = Modifier.weight(1f).height(40.dp),
           shape = RoundedCornerShape(10.dp),
           color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
@@ -897,17 +1116,16 @@ internal fun JalaliDatePickerDialog(
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
      TextButton(onClick = {
-      val t = LocalDate.now(p.zone())
-      val jd = PersianDates.fromGregorian(t)
+      val jd = PersianDates.fromGregorian(today)
       jYear = jd.year
       jMonth = jd.month
-      selectedDate = t
+      selectedDate = today
      }) {
       Text(stringResource(todayActionLabel))
      }
      Spacer(Modifier.weight(1f))
      TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-     TextButton(onClick = { onSelect(selectedDate); onDismiss() }) { Text(stringResource(R.string.done)) }
+     TextButton(onClick = { onSelect(selectedDate); onDismiss() }, enabled = maxDate == null || selectedDate <= maxDate) { Text(stringResource(R.string.done)) }
     }
    }
   }

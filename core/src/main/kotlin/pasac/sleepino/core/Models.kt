@@ -89,7 +89,7 @@ import java.time.*
   require(overrides.map { it.date }.distinct().size == overrides.size && overrides.size <= 5000)
  }
 }
-@Serializable data class SleepRecord(val key: String, val ownerDate: String, val scheduled: Long, val confirmed: Long, val snoozes: Int = 0)
+@Serializable data class SleepRecord(val key: String, val ownerDate: String, val scheduled: Long, val confirmed: Long, val snoozes: Int = 0, val manual: Boolean = false, val unscheduled: Boolean = false)
 @Serializable data class RoutineRecord(val key: String, val itemId: String, val ownerDate: String, val completed: Long)
 @Serializable data class ActiveSession(val key: String, val scheduled: Long, val snoozedUntil: Long? = null, val snoozes: Int = 0, val emitted: Set<String> = emptySet(), val completed: Boolean = false)
 @Serializable data class Backup(val schemaVersion: Int = 1, val createdAt: Long, val configuration: Configuration, val history: List<SleepRecord> = emptyList(), val routines: List<RoutineRecord> = emptyList())

@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">Sleepino</string>
+    <string name="until_bedtime">Until bedtime</string>
+    <string name="wind_down">Time to wind down</string>
+    <string name="past_bedtime">Past bedtime</string>
+    <string name="snoozed">Snoozed</string>
+    <string name="resting">Rest well</string>
+    <string name="sleep_confirmed">Bedtime recorded</string>
+    <string name="bedtime_at">Bedtime %1$s</string>
+    <string name="snoozed_until">Snoozed until %1$s</string>
+    <string name="no_plan">Set bedtime on your phone</string>
+    <string name="open_sleepino">Open Sleepino</string>
+    <string name="connect_phone">Connect phone</string>
+    <string name="connect_help">In Sleepino on your phone, open Wear OS in Settings and get a pairing code.</string>
+    <string name="grant_bluetooth">Allow Bluetooth</string>
+    <string name="no_phones">Turn on Bluetooth and pair the watch with your phone.</string>
+    <string name="paired_device">Paired device %1$s</string>
+    <string name="pairing_code">Pairing code</string>
+    <string name="connect">Connect</string>
+    <string name="sync">Sync now</string>
+    <string name="syncing">Connecting…</string>
+    <string name="synced">Up to date</string>
+    <string name="sync_unavailable">Open Watch connection on your phone, enable sync, and try again.</string>
+    <string name="pairing_rejected">Get a new pairing code on your phone.</string>
+    <string name="update_phone">Update Sleepino on your phone.</string>
+    <string name="action_rejected">This bedtime changed or the action is unavailable.</string>
+    <string name="go_to_sleep">I’m going to sleep</string>
+    <string name="snooze">Snooze</string>
+    <string name="cancel_snooze">Cancel snooze</string>
+    <string name="undo">Undo confirmation</string>
+    <string name="back">Back</string>
+    <string name="widget_description">Countdown to your bedtime</string>
+    <string name="bedtime_time_parts">%1$s %2$s</string>
+    <plurals name="bedtime_hours">
+        <item quantity="one">%1$s hr</item>
+        <item quantity="other">%1$s hr</item>
+    </plurals>
+    <plurals name="bedtime_minutes">
+        <item quantity="one">%1$s min</item>
+        <item quantity="other">%1$s min</item>
+    </plurals>
+</resources>

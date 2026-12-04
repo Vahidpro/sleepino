@@ -6,6 +6,11 @@
 
 ## ✨ What's New in Version 1.1.0
 
+### Sleep Log and Manual Entries
+- The weekly Sleep Log shows planned and reported bedtimes, highlights missed nights, and summarizes typical bedtime when enough records are available.
+- Add a bedtime for a past night or edit and delete an existing entry. The log marks manual entries and nights with sleep scheduling turned off.
+- Existing bedtime history migrates automatically when you update.
+
 ### 🌑 Dark Eclipse Overdue Experience
 - **Night-Friendly Obsidian Palette**: Replaced the bright red overdue state with a soothing deep obsidian-midnight sky and warm candlelight-amber highlights that stay gentle on tired eyes at night.
 - **Purposeful Bedtime Animations**: Added a breathing lunar eclipse, an orbiting celestial clock trail, falling sandman stardust motes, and rising `Z` sleep cues to clearly communicate that bedtime has passed.

@@ -26,7 +26,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools platforms;android-36 build-tools;36.0.0
+          packages: platform-tools platforms;android-36 platforms;android-37.0 build-tools;36.0.0
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -34,10 +34,16 @@ jobs:
       - name: Verify wrapper and run checks
         run: |
           chmod +x gradlew
-          ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+          ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :wear:lintDebug :wear:assembleDebug
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: sleepino-debug
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Upload Wear OS Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sleepino-wear-debug
+          path: wear/build/outputs/apk/debug/*.apk

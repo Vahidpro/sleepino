@@ -2,6 +2,8 @@ package pasac.sleepino.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import pasac.sleepino.core.SkyPhase
+import pasac.sleepino.core.resolveSkyPhase
 
 class SkyPhaseTest {
  @Test fun timeOfDayResolvesAllSixSolarAndLunarPhases() {

@@ -8,11 +8,14 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import pasac.sleepino.core.*
 import pasac.sleepino.data.*
+import pasac.sleepino.R
+import pasac.sleepino.platform.ManualResult
 import pasac.sleepino.platform.ReminderController
 import pasac.sleepino.widgets.refreshWidgets
 import java.time.*
 import javax.inject.Inject
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.withLock
 
@@ -25,6 +28,8 @@ data class DashboardState(val config: Configuration, val now: Instant, val occur
  private val dataMutex=kotlinx.coroutines.sync.Mutex()
  private val refresh = MutableStateFlow(0)
  val message = MutableSharedFlow<Int>(extraBufferCapacity=8)
+ private val deletions = Channel<BedtimeEntity>(Channel.UNLIMITED)
+ val deletedRecords = deletions.receiveAsFlow()
  val pendingBackup = MutableStateFlow<Backup?>(null)
 
  @OptIn(ExperimentalCoroutinesApi::class)
@@ -76,6 +81,18 @@ data class DashboardState(val config: Configuration, val now: Instant, val occur
  fun update(transform: (Configuration) -> Configuration) = action { store.update(transform) }
  fun confirm(onRecorded: (String) -> Unit = {}) = action { controller.confirm()?.let { withContext(Dispatchers.Main) { onRecorded(it) } } }
  fun undo(key: String) = action { controller.undo(key) }
+ fun recordManual(date: LocalDate, minutes: Int, replace: Boolean, onDone: (ManualResult) -> Unit) =
+  action(onError = { onDone(ManualResult.Failed) }) {
+   val result = controller.recordManual(date, minutes, replace)
+   withContext(Dispatchers.Main) { onDone(result) }
+   when (result) {
+    ManualResult.Saved -> message.emit(R.string.log_saved)
+    ManualResult.Replaced -> message.emit(R.string.log_edited)
+    else -> Unit
+   }
+  }
+ fun deleteRecord(key: String) = action { controller.undo(key)?.let { deletions.send(it) } }
+ fun restoreRecord(record: BedtimeEntity) = action { controller.restoreRecord(record) }
  fun snooze(minutes: Int) = action { if(!controller.snooze(minutes)) message.emit(pasac.sleepino.R.string.snooze_limit) }
  fun cancelSnooze(key: String) = action { controller.cancelSnooze(key) }
  fun resume() = action { refresh.update { it + 1 }; controller.reconcile() }
@@ -85,7 +102,13 @@ data class DashboardState(val config: Configuration, val now: Instant, val occur
  fun importHolidays(uri: Uri) = action { holidays.install(readBounded(uri,2_000_000)); refresh.update { it + 1 }; controller.reconcile(); refreshWidgets(context); message.emit(pasac.sleepino.R.string.success) }
  fun reset() = action { backup.reset(); refresh.update { it + 1 } }
  private fun readBounded(uri: Uri, limit: Int): String = context.contentResolver.openInputStream(uri)!!.use { stream -> val out=java.io.ByteArrayOutputStream(); val chunk=ByteArray(8192); var total=0; while(true) { val n=stream.read(chunk); if(n<0) break; total+=n; require(total<=limit); out.write(chunk,0,n) }; out.toString("UTF-8") }
- private fun action(block: suspend () -> Unit) { viewModelScope.launch(Dispatchers.IO) { try { dataMutex.withLock { block() } } catch(c: CancellationException) { throw c } catch(_: Exception) { message.emit(pasac.sleepino.R.string.error) } } }
+ private fun action(onError: () -> Unit = {}, block: suspend () -> Unit) {
+  viewModelScope.launch(Dispatchers.IO) {
+   try { dataMutex.withLock { block() } }
+   catch (c: CancellationException) { throw c }
+   catch (_: Exception) { withContext(Dispatchers.Main) { onError() }; message.emit(R.string.error) }
+  }
+ }
 }
 
 private fun TimeBudget.at(now: Instant): TimeBudget =

@@ -56,6 +56,13 @@ import java.util.Locale
        scope.launch { snackbar.showSnackbar(resources.getString(R.string.sleep_confirmed)) }
       }
       LaunchedEffect(vm,resources){vm.message.collect {snackbar.showSnackbar(resources.getString(it))}}
+      LaunchedEffect(vm,resources) {
+       vm.deletedRecords.collect { record ->
+        val result = snackbar.showSnackbar(resources.getString(R.string.log_deleted), resources.getString(R.string.undo),
+         withDismissAction = true, duration = SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) vm.restoreRecord(record)
+       }
+      }
       LaunchedEffect(prefs.language){val locales=if(prefs.language=="system")LocaleListCompat.getEmptyLocaleList()else LocaleListCompat.forLanguageTags(prefs.language);if(AppCompatDelegate.getApplicationLocales()!=locales)AppCompatDelegate.setApplicationLocales(locales)}
       LaunchedEffect(requestedAction){if(requestedAction==ACTION_SLEEP){requestedAction=null;vm.confirm(confirmed)}}
       LifecycleEventEffect(Lifecycle.Event.ON_RESUME){vm.resume()}

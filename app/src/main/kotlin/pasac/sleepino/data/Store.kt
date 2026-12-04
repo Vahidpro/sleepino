@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import pasac.sleepino.core.*
 import pasac.sleepino.core.Preferences
@@ -35,15 +37,21 @@ val AppJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
  suspend fun session(): ActiveSession? = activeSession.first()
  suspend fun setSession(value: ActiveSession?) { context.settingsStore.edit { if (value == null) it.remove(sessionKey) else it[sessionKey] = AppJson.encodeToString(value) } }
 }
-@Entity(tableName = "bedtimes") data class BedtimeEntity(@PrimaryKey val key: String, val ownerDate: String, val scheduled: Long, val confirmed: Long, val snoozes: Int) {
- fun record() = SleepRecord(key,ownerDate,scheduled,confirmed,snoozes)
- companion object { fun from(r: SleepRecord) = BedtimeEntity(r.key,r.ownerDate,r.scheduled,r.confirmed,r.snoozes) }
+@Entity(tableName = "bedtimes") data class BedtimeEntity(
+ @PrimaryKey val key: String, val ownerDate: String, val scheduled: Long, val confirmed: Long, val snoozes: Int,
+ @ColumnInfo(defaultValue = "0") val manual: Boolean = false,
+ @ColumnInfo(defaultValue = "0") val unscheduled: Boolean = false
+) {
+ fun record() = SleepRecord(key,ownerDate,scheduled,confirmed,snoozes,manual,unscheduled)
+ companion object { fun from(r: SleepRecord) = BedtimeEntity(r.key,r.ownerDate,r.scheduled,r.confirmed,r.snoozes,r.manual,r.unscheduled) }
 }
 @Entity(tableName = "routine_completions", primaryKeys = ["ownerDate", "itemId"]) data class RoutineEntity(val ownerDate: String, val itemId: String, val completed: Long)
 @Dao interface HistoryDao {
  @Query("SELECT * FROM bedtimes ORDER BY confirmed DESC") fun history(): Flow<List<BedtimeEntity>>
  @Query("SELECT * FROM bedtimes") suspend fun all(): List<BedtimeEntity>
+ @Query("SELECT * FROM bedtimes WHERE `key` = :key") suspend fun find(key: String): BedtimeEntity?
  @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun confirm(entity: BedtimeEntity): Long
+ @Upsert suspend fun save(entity: BedtimeEntity)
  @Query("DELETE FROM bedtimes WHERE `key` = :key") suspend fun undo(key: String)
  @Query("SELECT * FROM routine_completions ORDER BY completed DESC") fun routines(): Flow<List<RoutineEntity>>
  @Query("SELECT * FROM routine_completions") suspend fun allRoutines(): List<RoutineEntity>
@@ -52,8 +60,15 @@ val AppJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
  @Query("DELETE FROM bedtimes") suspend fun clearBedtimes()
  @Query("DELETE FROM routine_completions") suspend fun clearRoutines()
 }
-@Database(entities=[BedtimeEntity::class,RoutineEntity::class], version=1, exportSchema=true)
+@Database(entities=[BedtimeEntity::class,RoutineEntity::class], version=2, exportSchema=true)
 abstract class SleepDatabase: RoomDatabase() { abstract fun history(): HistoryDao }
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+ override fun migrate(db: SupportSQLiteDatabase) {
+  db.execSQL("ALTER TABLE bedtimes ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")
+  db.execSQL("ALTER TABLE bedtimes ADD COLUMN unscheduled INTEGER NOT NULL DEFAULT 0")
+ }
+}
 @Singleton class HolidayRepository @Inject constructor(@param:ApplicationContext private val context: Context): HolidayProvider {
  @Volatile private var provider: OfflineHolidayProvider? = null
  @Synchronized fun reload() { provider = null }
