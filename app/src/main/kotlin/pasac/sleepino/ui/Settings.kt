@@ -31,6 +31,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -49,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -188,7 +191,9 @@ internal fun SettingsContent(
  val locale = LocalConfiguration.current.locales[0]
  var activeModal by rememberSaveable { mutableStateOf<SettingsModal?>(null) }
  var reset by remember { mutableStateOf(false) }
- val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+ val glass = LocalLiquidGlass.current
+ val effectiveScrollIndex = if (glass && initialScrollIndex > 0) initialScrollIndex - 1 else initialScrollIndex
+ val listState = rememberLazyListState(initialFirstVisibleItemIndex = effectiveScrollIndex)
 
  fun prefs(f: (Preferences) -> Preferences) { onUpdate { it.copy(prefs = f(it.prefs)) } }
 
@@ -197,15 +202,19 @@ internal fun SettingsContent(
   s.config.overrides.count { runCatching { LocalDate.parse(it.date) >= today }.getOrDefault(false) }
  }
 
- LazyColumn(
-  Modifier.fillMaxSize().widthIn(max = 800.dp),
-  state = listState,
-  contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-  verticalArrangement = Arrangement.spacedBy(18.dp)
- ) {
-  item(key = "header", contentType = "header") {
-   PageHeader(R.string.settings, onBack)
-  }
+ val settingsList: @Composable (PaddingValues) -> Unit = { padding ->
+  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+   LazyColumn(
+    Modifier.fillMaxSize().widthIn(max = 800.dp),
+    state = listState,
+    contentPadding = padding,
+    verticalArrangement = Arrangement.spacedBy(18.dp)
+   ) {
+    if (!glass) {
+     item(key = "header", contentType = "header") {
+      PageHeader(R.string.settings, onBack)
+     }
+    }
 
   // Group 1: Schedule
   item(key = "schedule", contentType = "group") {
@@ -349,6 +358,13 @@ internal fun SettingsContent(
     Text(stringResource(R.string.theme), style = MaterialTheme.typography.bodyLarge)
     ThemeSegmentedRow(p.theme) { selected -> prefs { it.copy(theme = selected) } }
     RowDivider()
+    SwitchRow(
+     title = R.string.liquid_glass,
+     checked = p.liquidGlass,
+     onChecked = { v -> prefs { it.copy(liquidGlass = v) } },
+     description = R.string.liquid_glass_explanation
+    )
+    RowDivider()
     if (Build.VERSION.SDK_INT >= 31) {
      SwitchRow(R.string.dynamic_colors, p.dynamicColor, { v -> prefs { it.copy(dynamicColor = v) } })
     }
@@ -460,6 +476,21 @@ internal fun SettingsContent(
    }
    Spacer(Modifier.height(24.dp))
   }
+   }
+  }
+ }
+
+ if (glass) {
+  val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  LiquidGlassScrollScreen(
+   scrollTick = { listState.firstVisibleItemIndex * 100_000 + listState.firstVisibleItemScrollOffset },
+   header = { LiquidGlassFloatingHeader(R.string.settings, onBack, Modifier.align(Alignment.TopCenter)) }
+  ) {
+   settingsList(PaddingValues(start = 20.dp, end = 20.dp, top = statusTop + 68.dp, bottom = navBottom + 24.dp))
+  }
+ } else {
+  settingsList(PaddingValues(horizontal = 20.dp, vertical = 10.dp))
  }
 
  when (activeModal) {
@@ -511,11 +542,12 @@ internal fun SettingsContent(
 
 @Composable
 private fun SettingsSection(title: Int, content: @Composable ColumnScope.() -> Unit) {
+ val glass = LocalLiquidGlass.current
  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
   Text(
    stringResource(title),
-   Modifier.padding(horizontal = 4.dp),
-   style = MaterialTheme.typography.titleSmall,
+   Modifier.padding(horizontal = if (glass) 6.dp else 4.dp),
+   style = if (glass) MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp) else MaterialTheme.typography.titleSmall,
    color = MaterialTheme.colorScheme.primary
   )
   Panel(Modifier.fillMaxWidth(), content = content)
@@ -535,7 +567,7 @@ internal fun HomeScreenDisplaySection(p: Preferences, onPrefs: ((Preferences) ->
 
 @Composable
 private fun RowDivider() {
- HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+ AppDivider()
 }
 
 @Composable
@@ -564,7 +596,7 @@ private fun SplitSwitchRow(
    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = subtitleColor)
   }
   Spacer(Modifier.width(12.dp))
-  Switch(
+  AppSwitch(
    checked = checked,
    onCheckedChange = onCheckedChange,
    modifier = Modifier.semantics { contentDescription = label }
@@ -580,18 +612,11 @@ internal fun ThemeSegmentedRow(theme: ThemeMode, onSelect: (ThemeMode) -> Unit) 
   ThemeMode.DARK to R.string.dark,
   ThemeMode.AMOLED to R.string.amoled
  )
- SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-  options.forEachIndexed { index, (mode, labelRes) ->
-   SegmentedButton(
-    selected = theme == mode,
-    onClick = { onSelect(mode) },
-    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-    icon = {}
-   ) {
-    Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
-   }
-  }
- }
+ AppSegmentedRow(
+  labels = options.map { it.second },
+  selectedIndex = options.indexOfFirst { it.first == theme }.coerceAtLeast(0),
+  onSelect = { onSelect(options[it].first) }
+ )
 }
 
 internal fun sleepScheduleSummary(config: Configuration, p: Preferences, locale: Locale, context: Context): String {
@@ -695,17 +720,16 @@ private fun RemindersSheet(
  var customMinutes by remember { mutableIntStateOf(20) }
  var customText by remember { mutableStateOf("") }
 
- ModalBottomSheet(
+ AppModalBottomSheet(
   onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-  containerColor = MaterialTheme.colorScheme.background
+  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
  ) {
   Column(
    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()
     .padding(horizontal = 22.dp).padding(bottom = 30.dp),
    verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
-   Text(stringResource(R.string.bedtime_reminders), style = MaterialTheme.typography.headlineMedium)
+   Text(stringResource(R.string.bedtime_reminders), style = glassSheetTitleStyle())
 
    if (!notificationsAllowed) {
     InlineWarningBanner(
@@ -724,7 +748,7 @@ private fun RemindersSheet(
       } else {
        config.reminders.any { it.enabled && it.offsetMinutes == offset && it.text.isBlank() }
       }
-      FilterChip(
+      AppFilterChip(
        selected = selected,
        onClick = {
         onUpdate { cfg ->
@@ -759,24 +783,14 @@ private fun RemindersSheet(
     }
 
     if (showCustomBuilder) {
-     Column(
-      Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-       .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-       .padding(12.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp)
-     ) {
-      SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-       SegmentedButton(
-        selected = customBefore,
-        onClick = { customBefore = true },
-        shape = SegmentedButtonDefaults.itemShape(0, 2)
-       ) { Text(stringResource(R.string.before)) }
-       SegmentedButton(
-        selected = !customBefore,
-        onClick = { customBefore = false },
-        shape = SegmentedButtonDefaults.itemShape(1, 2)
-       ) { Text(stringResource(R.string.after)) }
-      }
+     val glass = LocalLiquidGlass.current
+     val customContent: @Composable ColumnScope.() -> Unit = {
+      AppSegmentedRow(
+       labels = listOf(R.string.before, R.string.after),
+       selectedIndex = if (customBefore) 0 else 1,
+       onSelect = { customBefore = (it == 0) },
+       showCheckIcon = true
+      )
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
        IconButton(
         onClick = { customMinutes = (customMinutes - 5).coerceAtLeast(5) },
@@ -803,19 +817,38 @@ private fun RemindersSheet(
       )
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
        TextButton(onClick = { showCustomBuilder = false }) { Text(stringResource(R.string.cancel)) }
-       FilledTonalButton(
-        enabled = config.reminders.size < 20,
-        onClick = {
-         val signedOffset = if (customBefore) -customMinutes else customMinutes
-         onUpdate { cfg ->
-          val id = (1..1000).first { cand -> cfg.reminders.none { it.id == cand } }
-          cfg.copy(reminders = cfg.reminders + ReminderStage(id, signedOffset, customText.trim(), true))
-         }
-         customText = ""
-         showCustomBuilder = false
+       val onAddCustom = {
+        val signedOffset = if (customBefore) -customMinutes else customMinutes
+        onUpdate { cfg ->
+         val id = (1..1000).first { cand -> cfg.reminders.none { it.id == cand } }
+         cfg.copy(reminders = cfg.reminders + ReminderStage(id, signedOffset, customText.trim(), true))
         }
-       ) { Text(stringResource(R.string.add)) }
+        customText = ""
+        showCustomBuilder = false
+       }
+       if (glass) {
+        LiquidGlassTonalButton(enabled = config.reminders.size < 20, onClick = onAddCustom) {
+         Text(stringResource(R.string.add))
+        }
+       } else {
+        FilledTonalButton(enabled = config.reminders.size < 20, onClick = onAddCustom) {
+         Text(stringResource(R.string.add))
+        }
+       }
       }
+     }
+     if (glass) {
+      LiquidGlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), tone = GlassTone.INSET, cornerRadiusHint = 20.dp) {
+       Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = customContent)
+      }
+     } else {
+      Column(
+       Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+        .padding(12.dp),
+       verticalArrangement = Arrangement.spacedBy(10.dp),
+       content = customContent
+      )
      }
     } else if (config.reminders.size < 20) {
      TextButton(onClick = { showCustomBuilder = true }) {
@@ -834,7 +867,7 @@ private fun RemindersSheet(
     if (repeatEnabled) {
      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       for (min in listOf(10, 15, 30)) {
-       FilterChip(
+       AppFilterChip(
         selected = p.repeatMinutes == min,
         onClick = { onUpdate { it.copy(prefs = it.prefs.copy(repeatMinutes = min)) } },
         label = { Text(stringResource(R.string.every_n_min, number(min, p, locale))) }
@@ -843,7 +876,7 @@ private fun RemindersSheet(
      }
      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       for (limit in listOf(2, 4, 6)) {
-       FilterChip(
+       AppFilterChip(
         selected = p.maxRepeats == limit,
         onClick = { onUpdate { it.copy(prefs = it.prefs.copy(maxRepeats = limit)) } },
         label = { Text(stringResource(R.string.times_limit, number(limit, p, locale))) }
@@ -857,7 +890,7 @@ private fun RemindersSheet(
     Text(stringResource(R.string.snooze), style = MaterialTheme.typography.titleMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
      for (min in listOf(5, 10, 15, 30)) {
-      FilterChip(
+      AppFilterChip(
        selected = p.snoozeMinutes == min,
        onClick = { onUpdate { it.copy(prefs = it.prefs.copy(snoozeMinutes = min)) } },
        label = { Text(stringResource(R.string.n_min, number(min, p, locale))) }
@@ -866,7 +899,7 @@ private fun RemindersSheet(
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
      for (limit in listOf(1, 3, 5)) {
-      FilterChip(
+      AppFilterChip(
        selected = p.maxSnoozes == limit,
        onClick = { onUpdate { it.copy(prefs = it.prefs.copy(maxSnoozes = limit)) } },
        label = { Text(stringResource(R.string.times_limit, number(limit, p, locale))) }
@@ -892,7 +925,7 @@ private fun RemindersSheet(
     if (p.smartReminders) {
      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       for (min in listOf(10, 20, 30, 45)) {
-       FilterChip(
+       AppFilterChip(
         selected = p.inactivityMinutes == min,
         onClick = { onUpdate { it.copy(prefs = it.prefs.copy(inactivityMinutes = min)) } },
         label = { Text(stringResource(R.string.n_min, number(min, p, locale))) }
@@ -910,28 +943,21 @@ private fun RemindersSheet(
      else -> 2
     }
     val modeLabels = listOf(R.string.sound_and_vibrate, R.string.vibrate_only, R.string.silent_mode)
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-     modeLabels.forEachIndexed { idx, resId ->
-      SegmentedButton(
-       selected = alertMode == idx,
-       onClick = {
-        onUpdate {
-         it.copy(
-          prefs = when (idx) {
-           0 -> it.prefs.copy(silent = false, vibration = true)
-           1 -> it.prefs.copy(silent = true, vibration = true)
-           else -> it.prefs.copy(silent = true, vibration = false)
-          }
-         )
+    AppSegmentedRow(
+     labels = modeLabels,
+     selectedIndex = alertMode,
+     onSelect = { idx ->
+      onUpdate {
+       it.copy(
+        prefs = when (idx) {
+         0 -> it.prefs.copy(silent = false, vibration = true)
+         1 -> it.prefs.copy(silent = true, vibration = true)
+         else -> it.prefs.copy(silent = true, vibration = false)
         }
-       },
-       shape = SegmentedButtonDefaults.itemShape(idx, modeLabels.size),
-       icon = {}
-      ) {
-       Text(stringResource(resId), maxLines = 1, overflow = TextOverflow.Ellipsis)
+       )
       }
      }
-    }
+    )
     val soundEnabled = !p.silent
     Row(
      Modifier.fillMaxWidth().alpha(if (soundEnabled) 1f else 0.45f),
@@ -974,17 +1000,16 @@ private fun DndSheet(
  onDismiss: () -> Unit
 ) {
  val context = LocalContext.current
- ModalBottomSheet(
+ AppModalBottomSheet(
   onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-  containerColor = MaterialTheme.colorScheme.background
+  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
  ) {
   Column(
    Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
     .padding(horizontal = 22.dp).padding(bottom = 30.dp),
    verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
-   Text(stringResource(R.string.dnd), style = MaterialTheme.typography.headlineMedium)
+   Text(stringResource(R.string.dnd), style = glassSheetTitleStyle())
    Text(stringResource(R.string.dnd_explanation), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
    if (!dndAllowed) {
@@ -999,7 +1024,7 @@ private fun DndSheet(
     Text(stringResource(R.string.dnd_starts), style = MaterialTheme.typography.titleMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
      for (offset in listOf(-30, -15, 0)) {
-      FilterChip(
+      AppFilterChip(
        selected = p.dndStartOffset == offset,
        onClick = { onUpdate { it.copy(dndStartOffset = offset) } },
        label = { Text(offsetLabel(offset, p, locale, context)) }
@@ -1047,17 +1072,16 @@ private fun AppPickerSheet(
   matching.sortedByDescending { it.first in p.distractionPackages }
  }
 
- ModalBottomSheet(
+ AppModalBottomSheet(
   onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-  containerColor = MaterialTheme.colorScheme.background
+  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
  ) {
   Column(
    Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding()
     .padding(horizontal = 22.dp).padding(bottom = 20.dp),
    verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
-   Text(stringResource(R.string.late_night_app_reminders), style = MaterialTheme.typography.headlineMedium)
+   Text(stringResource(R.string.late_night_app_reminders), style = glassSheetTitleStyle())
    Text(stringResource(R.string.distraction_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
    if (!usageAllowed) {
@@ -1138,17 +1162,16 @@ private fun TimezonePickerSheet(
   if (q.isEmpty()) zones else zones.filter { it.first.lowercase(locale).contains(q) || it.second.lowercase(locale).contains(q) }
  }
 
- ModalBottomSheet(
+ AppModalBottomSheet(
   onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-  containerColor = MaterialTheme.colorScheme.background
+  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
  ) {
   Column(
    Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding()
     .padding(horizontal = 22.dp).padding(bottom = 20.dp),
    verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
-   Text(stringResource(R.string.timezone), style = MaterialTheme.typography.headlineMedium)
+   Text(stringResource(R.string.timezone), style = glassSheetTitleStyle())
    SwitchRow(
     title = R.string.follow_device_timezone,
     checked = p.zoneId == "system",
@@ -1200,20 +1223,19 @@ private fun LicensesSheet(onDismiss: () -> Unit) {
    }
   }
  }
- ModalBottomSheet(
+ AppModalBottomSheet(
   onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-  containerColor = MaterialTheme.colorScheme.background
+  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
  ) {
   Column(
    Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
     .padding(horizontal = 22.dp).padding(bottom = 30.dp),
    verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
-   Text(stringResource(R.string.open_source_licenses), style = MaterialTheme.typography.headlineMedium)
+   Text(stringResource(R.string.open_source_licenses), style = glassSheetTitleStyle())
    Text(stringResource(R.string.privacy_body), style = MaterialTheme.typography.bodySmall)
    licenseTexts?.forEach { (name, body) ->
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    AppDivider()
     Text(name, style = MaterialTheme.typography.titleSmall)
     Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
    }
@@ -1223,9 +1245,11 @@ private fun LicensesSheet(onDismiss: () -> Unit) {
 
 @Composable
 private fun InlineWarningBanner(text: String, actionLabel: String, onAction: () -> Unit) {
+ val glass = LocalLiquidGlass.current
  Surface(
-  shape = RoundedCornerShape(16.dp),
+  shape = RoundedCornerShape(if (glass) 20.dp else 16.dp),
   color = WarningAmber.copy(alpha = 0.16f),
+  border = if (glass) BorderStroke(1.dp, WarningAmber.copy(alpha = 0.42f)) else null,
   modifier = Modifier.fillMaxWidth()
  ) {
   Row(
@@ -1253,6 +1277,7 @@ internal enum class AccentPreset(val id: String, val swatch: Long, val label: In
 
 @Composable
 internal fun ThemePresets(accent: String?, onSelect: (AccentPreset) -> Unit) {
+ val glass = LocalLiquidGlass.current
  val selected = AccentPreset.entries.firstOrNull { it.id == accent }
  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
   Text(stringResource(R.string.theme_presets), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -1274,8 +1299,37 @@ internal fun ThemePresets(accent: String?, onSelect: (AccentPreset) -> Unit) {
      .semantics { contentDescription = name },
     contentAlignment = Alignment.Center
    ) {
-    Box(Modifier.size(32.dp).background(Color(preset.swatch), CircleShape), contentAlignment = Alignment.Center) {
-     if (chosen) AppIcon(Icons.Rounded.Check, null, Color(0xFF1B2130), Modifier.size(18.dp))
+    if (glass) {
+     val swatchColor = Color(preset.swatch)
+     val theme = LocalLiquidGlassTheme.current
+     val ringColor = if (theme.dark) Color.White else Color(0xFF1B2130)
+     Box(
+      Modifier
+       .size(GlassMetrics.SwatchSize)
+       .clip(CircleShape)
+       .background(swatchColor)
+       .drawBehind {
+        drawCircle(
+         Brush.radialGradient(
+          listOf(Color.White.copy(alpha = 0.48f), Color.Transparent),
+          center = Offset(size.width * 0.30f, size.height * 0.28f),
+          radius = size.width * 0.65f
+         )
+        )
+       }
+       .border(
+        width = if (chosen) 2.dp else 1.dp,
+        color = if (chosen) ringColor else Color.White.copy(alpha = 0.65f),
+        shape = CircleShape
+       ),
+      contentAlignment = Alignment.Center
+     ) {
+      if (chosen) AppIcon(Icons.Rounded.Check, null, Color(0xFF1B2130), Modifier.size(17.dp))
+     }
+    } else {
+     Box(Modifier.size(32.dp).background(Color(preset.swatch), CircleShape), contentAlignment = Alignment.Center) {
+      if (chosen) AppIcon(Icons.Rounded.Check, null, Color(0xFF1B2130), Modifier.size(18.dp))
+     }
     }
    }
   }
@@ -1351,23 +1405,36 @@ fun SettingsLink(
 fun <T> ChoiceRow(title: Int, value: T, choices: List<Pair<T, String>>, modifier: Modifier = Modifier, onChange: (T) -> Unit) {
  var open by remember { mutableStateOf(false) }
  val reduced = LocalReducedMotion.current
+ val glass = LocalLiquidGlass.current
+ val theme = LocalLiquidGlassTheme.current
  Box(modifier) {
   SettingsLink(title, choices.firstOrNull { it.first == value }?.second, expanded = open) { open = !open }
-  DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+  DropdownMenu(
+   expanded = open,
+   onDismissRequest = { open = false },
+   shape = if (glass) RoundedCornerShape(22.dp) else MenuDefaults.shape,
+   containerColor = if (glass) glassMenuColor(theme) else MenuDefaults.containerColor,
+   tonalElevation = if (glass) 0.dp else MenuDefaults.TonalElevation,
+   shadowElevation = if (glass) 12.dp else MenuDefaults.ShadowElevation,
+   border = if (glass) BorderStroke(1.dp, glassRimSubtle(theme)) else null
+  ) {
    for ((option, label) in choices) {
     val chosen = option == value
     val highlight by animateColorAsState(
-     if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent,
+     if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = if (glass) .16f else .12f) else Color.Transparent,
      motionSpec(reduced), label = "selected option"
     )
     val checkAlpha by animateFloatAsState(if (chosen) 1f else 0f, motionSpec(reduced), label = "option checkmark")
     DropdownMenuItem(
      text = { Text(label) },
      onClick = { if (open) { open = false; onChange(option) } },
-     modifier = Modifier.drawBehind { drawRect(highlight) }.semantics {
-      selected = chosen
-      if (!open) hideFromAccessibility()
-     },
+     modifier = Modifier
+      .then(if (glass) Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(12.dp)) else Modifier)
+      .drawBehind { drawRect(highlight) }
+      .semantics {
+       selected = chosen
+       if (!open) hideFromAccessibility()
+      },
      trailingIcon = { AppIcon(Icons.Rounded.Check, null, modifier = Modifier.size(22.dp).graphicsLayer { alpha = checkAlpha }) }
     )
    }
@@ -1377,7 +1444,7 @@ fun <T> ChoiceRow(title: Int, value: T, choices: List<Pair<T, String>>, modifier
 
 @Composable
 fun ConfirmDialog(title: Int, body: Int, confirm: () -> Unit, dismiss: () -> Unit) {
- AlertDialog(
+ AppAlertDialog(
   onDismissRequest = dismiss,
   title = { Text(stringResource(title)) },
   text = { Text(stringResource(body)) },

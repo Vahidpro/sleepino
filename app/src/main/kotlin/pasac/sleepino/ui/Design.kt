@@ -62,9 +62,11 @@ internal fun sectionExit(reduced: Boolean): ExitTransition = if (reduced) ExitTr
  val dark = when(prefs.theme) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; else -> true }
  val context = LocalContext.current
  val configuration = LocalConfiguration.current
- val colors = remember(dark,prefs.accent,prefs.theme,prefs.dynamicColor,context,configuration) {
-  val accent = AccentPreset.entries.firstOrNull { it.id == prefs.accent }?.let { Color(it.swatch) }
+ val accent = remember(prefs.accent) {
+  AccentPreset.entries.firstOrNull { it.id == prefs.accent }?.let { Color(it.swatch) }
    ?: if (prefs.accent.matches(HexAccent)) Color(android.graphics.Color.parseColor(prefs.accent)) else SleepColor
+ }
+ val colors = remember(dark, prefs.accent, prefs.theme, prefs.dynamicColor, prefs.liquidGlass, context, configuration, accent) {
   val scheme = when {
    prefs.dynamicColor && android.os.Build.VERSION.SDK_INT >= 31 ->
     if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -83,11 +85,30 @@ internal fun sectionExit(reduced: Boolean): ExitTransition = if (reduced) ExitTr
     surfaceVariant=Color(0xFFEEECF4),onSurfaceVariant=Color(0xFF6B6F82),outline=Color(0xFFCAC7D5)
    )
   }
-  if (prefs.theme == ThemeMode.AMOLED) scheme.copy(background=Color.Black,surface=Color(0xFF0E0E14)) else scheme
+  val amoledAdjusted = if (prefs.theme == ThemeMode.AMOLED) scheme.copy(background=Color.Black,surface=Color(0xFF0E0E14)) else scheme
+  if (prefs.liquidGlass) {
+   if (dark) amoledAdjusted.copy(
+    onBackground = Color(0xFFF5F6FC),
+    onSurface = Color(0xFFF5F6FC),
+    onSurfaceVariant = Color(0xFFBCC3D8)
+   ) else amoledAdjusted.copy(
+    onBackground = Color(0xFF151A2C),
+    onSurface = Color(0xFF151A2C),
+    onSurfaceVariant = Color(0xFF475068)
+   )
+  } else amoledAdjusted
+ }
+ val effectiveAccent = if (prefs.dynamicColor && android.os.Build.VERSION.SDK_INT >= 31) colors.primary else accent
+ val glassTheme = remember(prefs.liquidGlass, dark, prefs.theme, effectiveAccent) {
+  LiquidGlassThemeState(enabled = prefs.liquidGlass, dark = dark, amoled = prefs.theme == ThemeMode.AMOLED, accent = effectiveAccent)
  }
  val persian = if (prefs.language == "system") configuration.locales[0].language == "fa" else prefs.language == "fa"
  val typography = remember(persian) { appTypography(persian) }
- CompositionLocalProvider(LocalReducedMotion provides (prefs.reduceMotion || !ValueAnimator.areAnimatorsEnabled())) { MaterialTheme(colorScheme=colors,typography=typography,shapes=Shapes(extraLarge=CardShape),content=content) }
+ CompositionLocalProvider(
+  LocalReducedMotion provides (prefs.reduceMotion || !ValueAnimator.areAnimatorsEnabled()),
+  LocalLiquidGlass provides prefs.liquidGlass,
+  LocalLiquidGlassTheme provides glassTheme
+ ) { MaterialTheme(colorScheme=colors,typography=typography,shapes=Shapes(extraLarge=CardShape),content=content) }
 }
 
 @OptIn(ExperimentalTextApi::class)
@@ -113,7 +134,18 @@ internal fun appTypography(persian: Boolean): Typography {
  )
 }
 @Composable fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
- Surface(modifier,shape=CardShape,color=MaterialTheme.colorScheme.surface) { Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp),content=content) }
+ if (LocalLiquidGlass.current) {
+  LiquidGlassSurface(
+   modifier = modifier,
+   shape = RoundedCornerShape(GlassMetrics.PanelRadius),
+   tone = GlassTone.PANEL,
+   cornerRadiusHint = GlassMetrics.PanelRadius
+  ) {
+   Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+  }
+ } else {
+  Surface(modifier,shape=CardShape,color=MaterialTheme.colorScheme.surface) { Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp),content=content) }
+ }
 }
 @Composable fun Eyebrow(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Text(text,style=MaterialTheme.typography.labelMedium,letterSpacing=if(LocalConfiguration.current.locales[0].language=="fa") 0.sp else 1.5.sp,color=color)
 @Composable fun SectionLabel(text: String, action: (@Composable () -> Unit)? = null) {

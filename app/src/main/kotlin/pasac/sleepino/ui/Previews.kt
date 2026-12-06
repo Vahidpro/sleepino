@@ -1,11 +1,20 @@
 package pasac.sleepino.ui
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import pasac.sleepino.R
 import pasac.sleepino.core.*
+import pasac.sleepino.data.BedtimeEntity
 import java.time.*
 
 /** Fixtures are preview-only; no user repository is seeded with these values. */
@@ -59,3 +68,132 @@ fun previewState(
 @Composable fun SettingsSchedulePreview(){val s=previewState(Preferences(zoneId="Asia/Tehran",theme=ThemeMode.DARK,notifications=true,dnd=true));SleepTheme(s.config.prefs){Surface(Modifier.fillMaxSize()){SettingsContent(s=s,onBack={},onEditor={},holidayStatus=HolidayDataStatus(LocalDate.of(2026,3,21),LocalDate.of(2027,3,20),"preview",true))}}}
 @Preview(name="Settings (Appearance & Home)",showBackground=true,widthDp=393,heightDp=760)
 @Composable fun SettingsAppearancePreview(){val s=previewState(Preferences(zoneId="Asia/Tehran",theme=ThemeMode.DARK));SleepTheme(s.config.prefs){Surface(Modifier.fillMaxSize()){SettingsContent(s=s,onBack={},onEditor={},initialScrollIndex=4)}}}
+
+@Preview(name = "Glass Night", showBackground = true, widthDp = 393, heightDp = 760)
+@Preview(name = "Glass Night (Persian)", locale = "fa", showBackground = true, widthDp = 393, heightDp = 760)
+@Composable fun LiquidGlassNightHeroPreview() {
+ val sample = previewState(Preferences(zoneId = "Asia/Tehran", theme = ThemeMode.DARK, liquidGlass = true))
+ val s = sample.copy(now = checkNotNull(sample.occurrence).start.minusSeconds(71 * 60L))
+ SleepTheme(s.config.prefs) {
+  BedtimeHero(s, {}, {}, {}, {}, {})
+ }
+}
+
+@Preview(name = "Glass Day", showBackground = true, widthDp = 393, heightDp = 760)
+@Composable fun LiquidGlassDayHeroPreview() {
+ val prefs = Preferences(zoneId = "Asia/Tehran", theme = ThemeMode.LIGHT, liquidGlass = true)
+ val s = previewState(prefs, LocalDateTime.of(2026, 11, 17, 13, 0).atZone(prefs.zone()).toInstant())
+ SleepTheme(s.config.prefs) {
+  BedtimeHero(s, {}, {}, {}, {}, {})
+ }
+}
+
+@Preview(name = "Glass Wind-Down", showBackground = true, widthDp = 393, heightDp = 760)
+@Composable fun LiquidGlassWindDownHeroPreview() {
+ val sample = previewState(Preferences(zoneId = "Asia/Tehran", theme = ThemeMode.DARK, liquidGlass = true))
+ val s = sample.copy(now = checkNotNull(sample.occurrence).start.minusSeconds(18 * 60L))
+ SleepTheme(s.config.prefs) {
+  BedtimeHero(s, {}, {}, {}, {}, {})
+ }
+}
+
+@Preview(name = "Glass Settings Dark", showBackground = true, widthDp = 393, heightDp = 760)
+@Composable fun LiquidGlassSettingsDarkPreview() {
+ val s = previewState(Preferences(zoneId = "Asia/Tehran", theme = ThemeMode.DARK, liquidGlass = true))
+ SleepTheme(s.config.prefs) {
+  SettingsContent(s = s, onBack = {}, onEditor = {}, initialScrollIndex = 4)
+ }
+}
+
+@Preview(name = "Glass Settings Light", showBackground = true, widthDp = 393, heightDp = 760)
+@Composable fun LiquidGlassSettingsLightPreview() {
+ val s = previewState(Preferences(zoneId = "Asia/Tehran", theme = ThemeMode.LIGHT, liquidGlass = true))
+ SleepTheme(s.config.prefs) {
+  SettingsContent(s = s, onBack = {}, onEditor = {}, initialScrollIndex = 4)
+ }
+}
+
+@Preview(name = "Glass Reports Dark", showBackground = true, widthDp = 393, heightDp = 760)
+@Composable fun LiquidGlassReportsPreview() {
+ val prefs = Preferences(zoneId = "Asia/Tehran", theme = ThemeMode.DARK, liquidGlass = true)
+ val s = previewState(prefs)
+ val locale = LocalConfiguration.current.locales[0]
+ val days = s.days.map { it.first }
+ val scheduled = days.mapNotNull { TimeEngine.sleep(s.config, it) }
+ val records = scheduled.take(4).mapIndexed { index, occ ->
+  val offsetSec = when (index) {
+   0 -> 0L
+   1 -> -18 * 60L
+   2 -> 24 * 60L
+   else -> 6 * 60L
+  }
+  BedtimeEntity(
+   key = occ.key,
+   ownerDate = occ.owner.toString(),
+   scheduled = occ.start.toEpochMilli(),
+   confirmed = occ.start.plusSeconds(offsetSec).toEpochMilli(),
+   snoozes = if (index == 2) 1 else 0
+  )
+ }
+ SleepTheme(prefs) {
+  LiquidGlassScrollScreen(
+   header = {
+    LiquidGlassFloatingHeader(
+     title = R.string.reports,
+     onBack = {},
+     modifier = Modifier.align(Alignment.TopCenter),
+     trailing = {
+      LiquidGlassIconButton(onClick = {}, tone = GlassTone.FLOATING_BAR) {
+       AppIcon(
+        Icons.Rounded.Settings,
+        R.string.settings,
+        tint = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(GlassMetrics.IconGlyphSize)
+       )
+      }
+     }
+    )
+   }
+  ) {
+   Column(
+    Modifier
+     .fillMaxSize()
+     .verticalScroll(rememberScrollState())
+     .padding(start = 20.dp, end = 20.dp, top = 68.dp, bottom = 28.dp),
+    verticalArrangement = Arrangement.spacedBy(18.dp),
+    horizontalAlignment = Alignment.CenterHorizontally
+   ) {
+    ReportWeekControls(
+     first = days.first(),
+     isCurrent = true,
+     isUpcoming = false,
+     p = prefs,
+     locale = locale,
+     onSelect = {},
+     onCurrent = {},
+     onOpen = {}
+    )
+    AdherenceCard(
+     days = days,
+     records = records,
+     scheduled = scheduled,
+     onTime = 2,
+     expectedCount = 4,
+     rate = 50,
+     averageDelayMinutes = 3L,
+     now = s.now,
+     p = prefs,
+     locale = locale,
+     modifier = Modifier.widthIn(max = 780.dp).fillMaxWidth()
+    )
+    WeeklyCard(
+     budget = s.week,
+     days = s.days,
+     config = s.config,
+     isCurrent = true,
+     modifier = Modifier.widthIn(max = 780.dp).fillMaxWidth()
+    )
+   }
+  }
+ }
+}

@@ -52,12 +52,11 @@ fun EditorSheet(route: String, s: DashboardState, vm: AppViewModel, dismiss: () 
    dismiss()
   }
  }
- ModalBottomSheet(
+ AppModalBottomSheet(
   onDismissRequest = dismiss,
   sheetState = sheetState,
   sheetGesturesEnabled = !submitting,
-  properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !submitting, shouldDismissOnClickOutside = !submitting),
-  containerColor = MaterialTheme.colorScheme.background
+  properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !submitting, shouldDismissOnClickOutside = !submitting)
  ) {
   Column(
    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()
@@ -100,11 +99,21 @@ fun TimeButton(label: Int, minutes: Int, p: Preferences, onChange: (Int) -> Unit
  val configuration = LocalConfiguration.current
  val title = stringResource(label)
  var show by rememberSaveable { mutableStateOf(false) }
- OutlinedButton(onClick = { show = true }, shape = RoundedCornerShape(16.dp), modifier = Modifier.heightIn(min = 52.dp)) {
+ val buttonContent: @Composable RowScope.() -> Unit = {
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
    Text(title, style = MaterialTheme.typography.labelSmall)
    Text(minutesText(minutes, p, configuration.locales[0]), style = MaterialTheme.typography.titleMedium)
   }
+ }
+ if (LocalLiquidGlass.current) {
+  LiquidGlassOutlinedButton(
+   onClick = { show = true },
+   shape = RoundedCornerShape(18.dp),
+   modifier = Modifier.heightIn(min = 52.dp),
+   content = buttonContent
+  )
+ } else {
+  OutlinedButton(onClick = { show = true }, shape = RoundedCornerShape(16.dp), modifier = Modifier.heightIn(min = 52.dp), content = buttonContent)
  }
  if (show) {
   val state = rememberTimePickerState(initialHour = minutes / 60, initialMinute = minutes % 60, is24Hour = p.clock24)
@@ -113,12 +122,11 @@ fun TimeButton(label: Int, minutes: Int, p: Preferences, onChange: (Int) -> Unit
   val horizontal = (window.width >= 560.dp) && (window.width > window.height)
   val layout = if (horizontal) TimePickerLayoutType.Horizontal else TimePickerLayoutType.Vertical
   Dialog(onDismissRequest = { show = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-   Surface(
+   AppDialogSurface(
     modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
      .widthIn(max = if (horizontal) 572.dp else 360.dp).fillMaxWidth()
      .semantics { paneTitle = title },
-    shape = RoundedCornerShape(28.dp),
-    color = MaterialTheme.colorScheme.surface
+    shape = RoundedCornerShape(28.dp)
    ) {
     Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
      Column(
@@ -191,12 +199,20 @@ fun SwitchRow(title: Int, checked: Boolean, onChecked: (Boolean) -> Unit, descri
    Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
    description?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
   }
-  Switch(checked = checked, onCheckedChange = null)
+  AppSwitch(checked = checked, onCheckedChange = null)
  }
 }
 
 @Composable
 fun SaveButton(onClick: () -> Unit) {
+ if (LocalLiquidGlass.current) {
+  LiquidGlassButton(
+   onClick = onClick,
+   modifier = Modifier.fillMaxWidth().heightIn(min = GlassMetrics.ButtonHeight),
+   shape = CircleShape
+  ) { Text(stringResource(R.string.save)) }
+  return
+ }
  val interactions = remember { MutableInteractionSource() }
  Button(
   onClick = onClick,
@@ -213,12 +229,7 @@ private fun DurationStepper(
  onChange: (Int) -> Unit
 ) {
  val context = LocalContext.current
- Row(
-  Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-   .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-   .padding(horizontal = 12.dp, vertical = 6.dp),
-  verticalAlignment = Alignment.CenterVertically
- ) {
+ val rowContent: @Composable RowScope.() -> Unit = {
   Text(stringResource(R.string.sleep_duration_label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
   IconButton(
    onClick = { onChange((minutes - 15).coerceAtLeast(30)) },
@@ -240,6 +251,19 @@ private fun DurationStepper(
    AppIcon(Icons.Rounded.Add, null)
   }
  }
+ if (LocalLiquidGlass.current) {
+  LiquidGlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), tone = GlassTone.INSET, cornerRadiusHint = 20.dp) {
+   Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, content = rowContent)
+  }
+ } else {
+  Row(
+   Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+    .padding(horizontal = 12.dp, vertical = 6.dp),
+   verticalAlignment = Alignment.CenterVertically,
+   content = rowContent
+  )
+ }
 }
 
 private fun weekdayMaskForRegion(region: HolidayRegion): Int =
@@ -259,17 +283,17 @@ private fun DaySelectorChips(
  val weekendsMask = everyDayMask xor weekdaysMask
  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
   FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-   FilterChip(
+   AppFilterChip(
     selected = selectedMask == everyDayMask,
     onClick = { onMaskChange(if (selectedMask == everyDayMask) 0 else everyDayMask) },
     label = { Text(stringResource(R.string.every_day)) }
    )
-   FilterChip(
+   AppFilterChip(
     selected = selectedMask == weekdaysMask,
     onClick = { onMaskChange(if (selectedMask == weekdaysMask) 0 else weekdaysMask) },
     label = { Text(stringResource(R.string.weekdays)) }
    )
-   FilterChip(
+   AppFilterChip(
     selected = selectedMask == weekendsMask,
     onClick = { onMaskChange(if (selectedMask == weekendsMask) 0 else weekendsMask) },
     label = { Text(stringResource(R.string.weekends)) }
@@ -278,7 +302,7 @@ private fun DaySelectorChips(
   FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
    for (day in weekdays) {
     val mask = 1 shl (day.value - 1)
-    FilterChip(
+    AppFilterChip(
      selected = selectedMask and mask != 0,
      onClick = { onMaskChange(selectedMask xor mask) },
      label = { Text(day.getDisplayName(TextStyle.FULL, locale)) }
@@ -313,7 +337,7 @@ internal fun SleepEditor(
  var selectedDay by rememberSaveable { mutableIntStateOf(0) }
  val weekdays = remember(p.weekStart) { List(7) { DayOfWeek.of((p.weekStart - 1 + it) % 7 + 1) } }
 
- Text(stringResource(R.string.sleep_schedule), style = MaterialTheme.typography.headlineMedium)
+ Text(stringResource(R.string.sleep_schedule), style = glassSheetTitleStyle())
  Text(stringResource(R.string.sleep_ownership), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
  Panel(Modifier.fillMaxWidth()) {
@@ -329,28 +353,35 @@ internal fun SleepEditor(
    DurationStepper(sharedDuration, p) { sharedDuration = it; appliedNotice = false }
   }
   DaySelectorChips(weekdays, sharedDays, p.region, locale) { sharedDays = it; appliedNotice = false }
-  FilledTonalButton(
-   onClick = {
-    val nextRules = rules.map { rule ->
-     if (sharedDays and (1 shl (rule.day - 1)) != 0) {
-      rule.copy(
-       enabled = true,
-       bedtime = sharedBedtime,
-       wake = sharedWake,
-       durationMinutes = sharedDuration,
-       useWakeTime = !sharedUseDuration
-      )
-     } else rule
-    }
-    rules = nextRules
-    sharedDays = 0
-    appliedNotice = true
-    onApply(nextRules, baseSleep, baseBedtime, baseWake)
-   },
-   enabled = sharedDays != 0,
-   modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-  ) {
-   Text(stringResource(R.string.apply_selected_days))
+  val applySelectedSleep = {
+   val nextRules = rules.map { rule ->
+    if (sharedDays and (1 shl (rule.day - 1)) != 0) {
+     rule.copy(
+      enabled = true,
+      bedtime = sharedBedtime,
+      wake = sharedWake,
+      durationMinutes = sharedDuration,
+      useWakeTime = !sharedUseDuration
+     )
+    } else rule
+   }
+   rules = nextRules
+   sharedDays = 0
+   appliedNotice = true
+   onApply(nextRules, baseSleep, baseBedtime, baseWake)
+  }
+  if (LocalLiquidGlass.current) {
+   LiquidGlassTonalButton(
+    onClick = applySelectedSleep,
+    enabled = sharedDays != 0,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+   ) { Text(stringResource(R.string.apply_selected_days)) }
+  } else {
+   FilledTonalButton(
+    onClick = applySelectedSleep,
+    enabled = sharedDays != 0,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+   ) { Text(stringResource(R.string.apply_selected_days)) }
   }
   AnimatedVisibility(appliedNotice, enter = sectionEnter(reduced), exit = sectionExit(reduced)) {
    Text(
@@ -363,7 +394,7 @@ internal fun SleepEditor(
 
  Panel(Modifier.fillMaxWidth()) {
   for ((idx, weekday) in weekdays.withIndex()) {
-   if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+   if (idx > 0) AppDivider()
    val day = weekday.value
    val rule = rules[day - 1]
    fun update(newRule: SleepRule) { rules = rules.map { if (it.day == day) newRule else it } }
@@ -383,7 +414,7 @@ internal fun SleepEditor(
       }
       Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
      }
-     Switch(
+     AppSwitch(
       checked = rule.enabled,
       onCheckedChange = { update(rule.copy(enabled = it)); if (it) selectedDay = day },
       modifier = Modifier.semantics { contentDescription = weekday.getDisplayName(TextStyle.FULL, locale) }
@@ -460,7 +491,7 @@ internal fun ActivityEditorContent(
  var appliedNotice by remember { mutableStateOf(false) }
  val weekdays = remember(p.weekStart) { List(7) { DayOfWeek.of((p.weekStart - 1 + it) % 7 + 1) } }
 
- Text(stringResource(if (kind == Kind.WORK) R.string.work_schedule else R.string.exercise_schedule), style = MaterialTheme.typography.headlineMedium)
+ Text(stringResource(if (kind == Kind.WORK) R.string.work_schedule else R.string.exercise_schedule), style = glassSheetTitleStyle())
 
  Panel(Modifier.fillMaxWidth()) {
   FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -471,27 +502,34 @@ internal fun ActivityEditorContent(
    Text(stringResource(R.string.same_time_invalid), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
   }
   DaySelectorChips(weekdays, quickDays, p.region, locale) { quickDays = it; appliedNotice = false }
-  FilledTonalButton(
-   onClick = {
-    if (quickStart == quickEnd) {
-     quickError = true
-    } else {
-     quickError = false
-     val slot = TimeSlot(quickStart, quickEnd)
-     val nextRules = rules.map { rule ->
-      if (quickDays and (1 shl (rule.day - 1)) != 0) rule.copy(slots = listOf(slot))
-      else rule
-     }
-     rules = nextRules
-     quickDays = 0
-     appliedNotice = true
-     onApply(nextRules)
+  val applyQuickDays = {
+   if (quickStart == quickEnd) {
+    quickError = true
+   } else {
+    quickError = false
+    val slot = TimeSlot(quickStart, quickEnd)
+    val nextRules = rules.map { rule ->
+     if (quickDays and (1 shl (rule.day - 1)) != 0) rule.copy(slots = listOf(slot))
+     else rule
     }
-   },
-   enabled = quickDays != 0,
-   modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-  ) {
-   Text(stringResource(R.string.apply_selected_days))
+    rules = nextRules
+    quickDays = 0
+    appliedNotice = true
+    onApply(nextRules)
+   }
+  }
+  if (LocalLiquidGlass.current) {
+   LiquidGlassTonalButton(
+    onClick = applyQuickDays,
+    enabled = quickDays != 0,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+   ) { Text(stringResource(R.string.apply_selected_days)) }
+  } else {
+   FilledTonalButton(
+    onClick = applyQuickDays,
+    enabled = quickDays != 0,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+   ) { Text(stringResource(R.string.apply_selected_days)) }
   }
   AnimatedVisibility(appliedNotice, enter = sectionEnter(reduced), exit = sectionExit(reduced)) {
    Text(
@@ -504,7 +542,7 @@ internal fun ActivityEditorContent(
 
  Panel(Modifier.fillMaxWidth()) {
   for ((idx, weekday) in weekdays.withIndex()) {
-   if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+   if (idx > 0) AppDivider()
    val day = weekday.value
    val r = rules.first { it.day == day }
    fun update(new: DayRule) { rules = rules.map { if (it.day == day) new else it } }
@@ -520,7 +558,7 @@ internal fun ActivityEditorContent(
       else r.slots.joinToString(" · ") { "${minutesText(it.start, p, locale)} – ${minutesText(it.end, p, locale)}" }
       Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
      }
-     Switch(
+     AppSwitch(
       checked = r.slots.isNotEmpty(),
       onCheckedChange = { v ->
        update(r.copy(slots = if (v) listOf(defaultSlot) else emptyList(), breaks = emptyList()))
@@ -628,28 +666,39 @@ internal fun OverrideEditorContent(
  var exerciseSlot by remember(dateStr, existing) { mutableStateOf(existing?.exercise?.firstOrNull() ?: TimeSlot(1080, 1140)) }
  var showDatePicker by rememberSaveable { mutableStateOf(false) }
 
- Text(stringResource(R.string.overrides), style = MaterialTheme.typography.headlineMedium)
+ Text(stringResource(R.string.overrides), style = glassSheetTitleStyle())
  Text(stringResource(R.string.override_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
  FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-  FilterChip(
+  AppFilterChip(
    selected = selectedDate == today,
    onClick = { selectedEpochDay = today.toEpochDay() },
    label = { Text(stringResource(R.string.today)) }
   )
-  FilterChip(
+  AppFilterChip(
    selected = selectedDate == tomorrow,
    onClick = { selectedEpochDay = tomorrow.toEpochDay() },
    label = { Text(stringResource(R.string.tomorrow)) }
   )
-  OutlinedButton(
-   onClick = { showDatePicker = true },
-   shape = RoundedCornerShape(16.dp),
-   modifier = Modifier.heightIn(min = 48.dp)
-  ) {
+  val dateBtnContent: @Composable RowScope.() -> Unit = {
    AppIcon(Icons.Rounded.DateRange, R.string.choose_date, modifier = Modifier.size(18.dp))
    Spacer(Modifier.width(8.dp))
    Text(dateText(selectedDate, p, locale), maxLines = 1, overflow = TextOverflow.Ellipsis)
+  }
+  if (LocalLiquidGlass.current) {
+   LiquidGlassOutlinedButton(
+    onClick = { showDatePicker = true },
+    shape = CircleShape,
+    modifier = Modifier.heightIn(min = 48.dp),
+    content = dateBtnContent
+   )
+  } else {
+   OutlinedButton(
+    onClick = { showDatePicker = true },
+    shape = RoundedCornerShape(16.dp),
+    modifier = Modifier.heightIn(min = 48.dp),
+    content = dateBtnContent
+   )
   }
  }
 
@@ -657,7 +706,7 @@ internal fun OverrideEditorContent(
   OverrideModeRow(R.string.work, workMode) { workMode = it }
   if (workMode == 2) SlotEditor(shift, p, { shift = it }, { workMode = 0 })
 
-  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+  AppDivider()
 
   OverrideModeRow(R.string.bedtime, sleepMode) { sleepMode = it }
   if (sleepMode == 2) {
@@ -667,7 +716,7 @@ internal fun OverrideEditorContent(
    }
   }
 
-  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+  AppDivider()
 
   OverrideModeRow(R.string.exercise, exerciseMode) { exerciseMode = it }
   if (exerciseMode == 2) SlotEditor(exerciseSlot, p, { exerciseSlot = it }, { exerciseMode = 0 })
@@ -690,7 +739,7 @@ internal fun OverrideEditorContent(
   Panel(Modifier.fillMaxWidth()) {
    val sorted = config.overrides.sortedBy { it.date }
    for ((idx, o) in sorted.withIndex()) key(o.date) {
-    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    if (idx > 0) AppDivider()
     val oDate = LocalDate.parse(o.date)
     val summary = overrideSummary(o, p, locale)
     Row(
@@ -755,17 +804,7 @@ private fun OverrideModeRow(label: Int, mode: Int, onChange: (Int) -> Unit) {
  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
   Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
   val options = listOf(R.string.override_normal, R.string.override_off, R.string.override_custom)
-  SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-   options.forEachIndexed { index, titleRes ->
-    SegmentedButton(
-     selected = mode == index,
-     onClick = { onChange(index) },
-     shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size)
-    ) {
-     Text(stringResource(titleRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-   }
-  }
+  AppSegmentedRow(labels = options, selectedIndex = mode, onSelect = onChange, showCheckIcon = true)
  }
 }
 
@@ -789,10 +828,17 @@ private fun overrideSummary(o: DateOverride, p: Preferences, locale: Locale): St
 @Composable
 private fun SnoozeEditor(p: Preferences, onSnooze: (Int) -> Unit) {
  var custom by remember { mutableIntStateOf(p.snoozeMinutes) }
- Text(stringResource(R.string.snooze), style = MaterialTheme.typography.headlineMedium)
+ Text(stringResource(R.string.snooze), style = glassSheetTitleStyle())
  for (minutes in listOf(5, 10, 15)) {
-  FilledTonalButton(onClick = { onSnooze(minutes) }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-   Text(stringResource(R.string.snooze_duration, number(minutes, p, LocalConfiguration.current.locales[0])))
+  val label = stringResource(R.string.snooze_duration, number(minutes, p, LocalConfiguration.current.locales[0]))
+  if (LocalLiquidGlass.current) {
+   LiquidGlassTonalButton(onClick = { onSnooze(minutes) }, modifier = Modifier.fillMaxWidth().heightIn(min = GlassMetrics.ButtonHeight)) {
+    Text(label)
+   }
+  } else {
+   FilledTonalButton(onClick = { onSnooze(minutes) }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
+    Text(label)
+   }
   }
  }
  NumberInput(R.string.custom_minutes, custom, 1..180) { custom = it }

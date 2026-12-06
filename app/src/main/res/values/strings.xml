@@ -386,4 +386,6 @@
  <string name="watch_generate_code">Get pairing code</string>
  <string name="watch_enable_bluetooth">Turn on Bluetooth to sync your watch.</string>
  <string name="watch_permission_or_start_failed">Allow nearby devices access and try again.</string>
+ <string name="liquid_glass">Liquid Glass</string>
+ <string name="liquid_glass_explanation">Translucent layered glass surfaces with soft specular highlights.</string>
 </resources>

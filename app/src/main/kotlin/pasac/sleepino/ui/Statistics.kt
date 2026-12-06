@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -121,36 +122,42 @@ fun StatisticsScreen(
   records.filterNot { it.unscheduled }.map { it.key }) - records.filter { it.unscheduled }.map { it.key }.toSet()
  val rate = if (expected.isEmpty()) null else report?.let { it.onTime * 100 / expected.size }
 
- LazyColumn(
-  Modifier.fillMaxSize(),
-  contentPadding = PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 40.dp),
-  verticalArrangement = Arrangement.spacedBy(18.dp),
-  horizontalAlignment = Alignment.CenterHorizontally
- ) {
-  item(key = "header", contentType = "header") {
-   Row(
-    Modifier.widthIn(max = 780.dp).fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically
-   ) {
-    IconButton(
-     onClick = onBack,
-     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-    ) {
-     AppIcon(Icons.AutoMirrored.Rounded.ArrowBack, R.string.back)
-    }
-    Text(
-     stringResource(R.string.reports),
-     Modifier.weight(1f).padding(horizontal = 4.dp),
-     style = MaterialTheme.typography.headlineSmall
-    )
-    IconButton(
-     onClick = onSettings,
-     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-    ) {
-     AppIcon(Icons.Rounded.Settings, R.string.settings)
+ val glass = LocalLiquidGlass.current
+ val listState = rememberLazyListState()
+ val reportContent: @Composable (PaddingValues) -> Unit = { padding ->
+  LazyColumn(
+   Modifier.fillMaxSize(),
+   state = listState,
+   contentPadding = padding,
+   verticalArrangement = Arrangement.spacedBy(18.dp),
+   horizontalAlignment = Alignment.CenterHorizontally
+  ) {
+   if (!glass) {
+    item(key = "header", contentType = "header") {
+     Row(
+      Modifier.widthIn(max = 780.dp).fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically
+     ) {
+      IconButton(
+       onClick = onBack,
+       modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+      ) {
+       AppIcon(Icons.AutoMirrored.Rounded.ArrowBack, R.string.back)
+      }
+      Text(
+       stringResource(R.string.reports),
+       Modifier.weight(1f).padding(horizontal = 4.dp),
+       style = MaterialTheme.typography.headlineSmall
+      )
+      IconButton(
+       onClick = onSettings,
+       modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+      ) {
+       AppIcon(Icons.Rounded.Settings, R.string.settings)
+      }
+     }
     }
    }
-  }
   item(key = "weeks", contentType = "week controls") {
    ReportWeekControls(
     first = first,
@@ -210,6 +217,35 @@ fun StatisticsScreen(
     )
    }
   }
+ }
+ }
+ if (glass) {
+  val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  LiquidGlassScrollScreen(
+   scrollTick = { listState.firstVisibleItemIndex * 100_000 + listState.firstVisibleItemScrollOffset },
+   header = {
+    LiquidGlassFloatingHeader(
+     title = R.string.reports,
+     onBack = onBack,
+     modifier = Modifier.align(Alignment.TopCenter),
+     trailing = {
+      LiquidGlassIconButton(onClick = onSettings, tone = GlassTone.FLOATING_BAR) {
+       AppIcon(
+        Icons.Rounded.Settings,
+        R.string.settings,
+        tint = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(GlassMetrics.IconGlyphSize)
+       )
+      }
+     }
+    )
+   }
+  ) {
+   reportContent(PaddingValues(start = 20.dp, top = statusTop + 68.dp, end = 20.dp, bottom = navBottom + 40.dp))
+  }
+ } else {
+  reportContent(PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 40.dp))
  }
  if (choosingWeek) {
   ReportWeekDialog(
@@ -313,18 +349,25 @@ internal fun AdherenceCard(
      DayAdherenceStatus.OFF_SCHEDULE, DayAdherenceStatus.MISSED -> MaterialTheme.colorScheme.onSurfaceVariant
      DayAdherenceStatus.UPCOMING -> MaterialTheme.colorScheme.surfaceVariant
     }
+    val glass = LocalLiquidGlass.current
+    val glassTheme = LocalLiquidGlassTheme.current
     val cellBg by animateColorAsState(
      when (status) {
-      DayAdherenceStatus.ON_TIME, DayAdherenceStatus.EARLY, DayAdherenceStatus.LATE, DayAdherenceStatus.OFF_SCHEDULE -> tint.copy(alpha = 0.18f)
-      DayAdherenceStatus.MISSED -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-      DayAdherenceStatus.UPCOMING -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+      DayAdherenceStatus.ON_TIME, DayAdherenceStatus.EARLY, DayAdherenceStatus.LATE, DayAdherenceStatus.OFF_SCHEDULE ->
+       tint.copy(alpha = if (glass) 0.22f else 0.18f)
+      DayAdherenceStatus.MISSED -> if (glass) {
+       if (glassTheme.dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.44f)
+      } else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+      DayAdherenceStatus.UPCOMING -> if (glass) {
+       if (glassTheme.dark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.26f)
+      } else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
      },
      animationSpec = motionSpec(reduced),
      label = "adherence-day-bg"
     )
     val inspectable = status != DayAdherenceStatus.UPCOMING
     val isSelected = inspectedDate == date
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(if (glass) 16.dp else 14.dp)
     val dayNumber = number(if (isJalali(p, locale)) PersianDates.fromGregorian(date).day else date.dayOfMonth, p, locale)
     val weekdayLetter = date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
 
@@ -337,7 +380,11 @@ internal fun AdherenceCard(
       .then(if (status == DayAdherenceStatus.UPCOMING) Modifier.alpha(0.45f) else Modifier),
      shape = shape,
      color = cellBg,
-     border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null
+     border = when {
+      isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+      glass -> BorderStroke(1.dp, Color.White.copy(alpha = if (glassTheme.dark) 0.16f else 0.72f))
+      else -> null
+     }
     ) {
      Column(
       Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
@@ -402,17 +449,28 @@ internal fun AdherenceCard(
      stringResource(R.string.day_inspect_missed, header, clockText(occurrence.start, p, locale))
     } else ""
     if (line.isNotEmpty()) {
-     Surface(
-      shape = RoundedCornerShape(12.dp),
-      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-      modifier = Modifier.fillMaxWidth()
-     ) {
-      Text(
-       line,
-       Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-       style = MaterialTheme.typography.bodySmall,
-       color = MaterialTheme.colorScheme.onSurface
-      )
+     if (LocalLiquidGlass.current) {
+      LiquidGlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), tone = GlassTone.INSET, cornerRadiusHint = 16.dp) {
+       Text(
+        line,
+        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurface
+       )
+      }
+     } else {
+      Surface(
+       shape = RoundedCornerShape(12.dp),
+       color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+       modifier = Modifier.fillMaxWidth()
+      ) {
+       Text(
+        line,
+        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurface
+       )
+      }
      }
     }
    }
@@ -489,7 +547,7 @@ internal fun WeeklyCard(
   }
 
   Row(
-   Modifier.fillMaxWidth().height(18.dp).clip(CircleShape),
+   Modifier.fillMaxWidth().height(18.dp).clip(CircleShape).liquidBarSheen(CircleShape),
    horizontalArrangement = Arrangement.spacedBy(3.dp)
   ) {
    for (kind in visibleKinds) {
@@ -550,11 +608,13 @@ internal fun WeeklyCard(
      val totalSec = Duration.between(day.start, day.end).seconds.coerceAtLeast(1L)
      val fraction = (day.free.seconds.toFloat() / totalSec).coerceIn(.02f, 1f)
      val height by animateDpAsState((fraction * 56 + 4).dp, animationSpec = motionSpec(reduced, 300), label = "daily-budget")
+     val barCorner = if (LocalLiquidGlass.current) 8.dp else 7.dp
+     val barShape = RoundedCornerShape(barCorner)
      Box(
       Modifier
        .fillMaxWidth(.65f)
        .height(height)
-       .clip(RoundedCornerShape(7.dp))
+       .clip(barShape)
        .background(
         when {
          isSelected -> FreeColor
@@ -562,7 +622,8 @@ internal fun WeeklyCard(
          else -> FreeColor.copy(alpha = 0.42f)
         }
        )
-       .then(if (isSelected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp)) else Modifier)
+       .liquidBarSheen(barShape)
+       .then(if (isSelected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, barShape) else Modifier)
      )
      Spacer(Modifier.height(10.dp))
      Text(
@@ -589,16 +650,26 @@ internal fun WeeklyCard(
      val dayExSec = day.breakdown[Kind.EXERCISE]?.seconds ?: 0L
      if (dayExSec > 0L) add(stringResource(R.string.category_summary, stringResource(R.string.exercise), duration(context, dayExSec, p)))
     }
-    Surface(
-     shape = RoundedCornerShape(12.dp),
-     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-     modifier = Modifier.fillMaxWidth()
-    ) {
-     Text(
-      "$header · ${parts.joinToString(" · ")}",
-      Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-      style = MaterialTheme.typography.bodySmall
-     )
+    if (LocalLiquidGlass.current) {
+     LiquidGlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), tone = GlassTone.INSET, cornerRadiusHint = 16.dp) {
+      Text(
+       "$header · ${parts.joinToString(" · ")}",
+       Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+       style = MaterialTheme.typography.bodySmall
+      )
+     }
+    } else {
+     Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+      modifier = Modifier.fillMaxWidth()
+     ) {
+      Text(
+       "$header · ${parts.joinToString(" · ")}",
+       Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+       style = MaterialTheme.typography.bodySmall
+      )
+     }
     }
    }
   }
@@ -674,10 +745,7 @@ internal fun BedtimeLogCard(
    Column {
     nights.forEachIndexed { index, date -> key(date) {
      if (index > 0) {
-      HorizontalDivider(
-       Modifier.padding(vertical = 10.dp),
-       color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-      )
+      AppDivider(Modifier.padding(vertical = 10.dp))
      }
      val record = logged[date]
      if (record != null) {
@@ -746,7 +814,13 @@ internal fun BedtimeStatusChip(delayMs: Long, unscheduled: Boolean, p: Preferenc
 
 @Composable
 private fun BedtimeLabel(label: String, color: Color) {
- Surface(shape = RoundedCornerShape(10.dp), color = color.copy(alpha = 0.16f)) {
+ val glass = LocalLiquidGlass.current
+ val theme = LocalLiquidGlassTheme.current
+ Surface(
+  shape = if (glass) CircleShape else RoundedCornerShape(10.dp),
+  color = color.copy(alpha = if (glass) 0.20f else 0.16f),
+  border = if (glass) BorderStroke(0.75.dp, Color.White.copy(alpha = if (theme.dark) 0.16f else 0.55f)) else null
+ ) {
   Text(label, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
  }
 }
@@ -843,10 +917,16 @@ private fun BedtimeDateBlock(date: LocalDate, p: Preferences, locale: Locale, ti
  val month = jalali?.let { jalaliMonthName(it.month, locale) } ?: date.month.getDisplayName(TextStyle.SHORT, locale)
  val day = number(jalali?.day ?: date.dayOfMonth, p, locale)
  val weekday = date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+ val glass = LocalLiquidGlass.current
+ val theme = LocalLiquidGlassTheme.current
  Surface(
-  shape = RoundedCornerShape(12.dp),
-  color = if (missed) Color.Transparent else tint.copy(alpha = 0.16f),
-  border = if (missed) BorderStroke(1.dp, tint.copy(alpha = 0.55f)) else null
+  shape = RoundedCornerShape(if (glass) 14.dp else 12.dp),
+  color = if (missed) Color.Transparent else tint.copy(alpha = if (glass) 0.20f else 0.16f),
+  border = when {
+   missed -> BorderStroke(1.dp, tint.copy(alpha = 0.55f))
+   glass -> BorderStroke(0.85.dp, Color.White.copy(alpha = if (theme.dark) 0.18f else 0.65f))
+   else -> null
+  }
  ) {
   Column(
    Modifier.widthIn(min = 66.dp, max = 96.dp).padding(horizontal = 6.dp, vertical = 6.dp),
@@ -860,7 +940,7 @@ private fun BedtimeDateBlock(date: LocalDate, p: Preferences, locale: Locale, ti
 }
 
 @Composable
-private fun ReportWeekControls(
+internal fun ReportWeekControls(
  first: LocalDate,
  isCurrent: Boolean,
  isUpcoming: Boolean,
@@ -871,26 +951,28 @@ private fun ReportWeekControls(
  onOpen: () -> Unit
 ) {
  val reduced = LocalReducedMotion.current
+ val glass = LocalLiquidGlass.current
  Column(Modifier.widthIn(max = 780.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-   IconButton(
-    onClick = { onSelect(first.minusWeeks(1)) },
-    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-   ) {
-    AppIcon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, R.string.previous_week)
-   }
-   Surface(
-    onClick = onOpen,
-    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-    shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-   ) {
-    Row(
-     Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-     verticalAlignment = Alignment.CenterVertically,
-     horizontalArrangement = Arrangement.Center
+  Row(
+   Modifier.fillMaxWidth(),
+   verticalAlignment = Alignment.CenterVertically,
+   horizontalArrangement = Arrangement.spacedBy(if (glass) 8.dp else 0.dp)
+  ) {
+   if (glass) {
+    LiquidGlassIconButton(onClick = { onSelect(first.minusWeeks(1)) }) {
+     AppIcon(
+      Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+      R.string.previous_week,
+      tint = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.size(GlassMetrics.IconGlyphSize)
+     )
+    }
+    LiquidGlassPill(
+     modifier = Modifier.weight(1f).heightIn(min = GlassMetrics.ControlPillHeight),
+     onClick = onOpen,
+     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
     ) {
-     AppIcon(Icons.Rounded.DateRange, null, modifier = Modifier.size(18.dp))
+     AppIcon(Icons.Rounded.DateRange, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
      Spacer(Modifier.width(8.dp))
      Text(
       weekRangeText(first, p, locale),
@@ -900,12 +982,49 @@ private fun ReportWeekControls(
       overflow = TextOverflow.Ellipsis
      )
     }
-   }
-   IconButton(
-    onClick = { onSelect(first.plusWeeks(1)) },
-    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-   ) {
-    AppIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, R.string.next_week)
+    LiquidGlassIconButton(onClick = { onSelect(first.plusWeeks(1)) }) {
+     AppIcon(
+      Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+      R.string.next_week,
+      tint = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.size(GlassMetrics.IconGlyphSize)
+     )
+    }
+   } else {
+    IconButton(
+     onClick = { onSelect(first.minusWeeks(1)) },
+     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+    ) {
+     AppIcon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, R.string.previous_week)
+    }
+    Surface(
+     onClick = onOpen,
+     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+     shape = RoundedCornerShape(16.dp),
+     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    ) {
+     Row(
+      Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center
+     ) {
+      AppIcon(Icons.Rounded.DateRange, null, modifier = Modifier.size(18.dp))
+      Spacer(Modifier.width(8.dp))
+      Text(
+       weekRangeText(first, p, locale),
+       textAlign = TextAlign.Center,
+       style = MaterialTheme.typography.labelLarge,
+       maxLines = 2,
+       overflow = TextOverflow.Ellipsis
+      )
+     }
+    }
+    IconButton(
+     onClick = { onSelect(first.plusWeeks(1)) },
+     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+    ) {
+     AppIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, R.string.next_week)
+    }
    }
   }
   AnimatedVisibility(!isCurrent, enter = sectionEnter(reduced), exit = sectionExit(reduced)) {
@@ -1027,9 +1146,8 @@ internal fun JalaliDatePickerDialog(
  val totalRows = (leadingBlanks + daysInMonth + 6) / 7
 
  Dialog(onDismissRequest = onDismiss) {
-  Surface(
+  AppDialogSurface(
    shape = RoundedCornerShape(28.dp),
-   color = MaterialTheme.colorScheme.surface,
    modifier = Modifier.widthIn(max = 380.dp).fillMaxWidth()
   ) {
    Column(Modifier.padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

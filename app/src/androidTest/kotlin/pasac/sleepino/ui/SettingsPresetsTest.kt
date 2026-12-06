@@ -16,6 +16,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import pasac.sleepino.R
 import pasac.sleepino.core.Preferences
 import pasac.sleepino.core.ThemeMode
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -57,5 +59,33 @@ class SettingsPresetsTest {
   compose.onNodeWithText(context.getString(R.string.show_year)).assertIsOn().performClick().assertIsOff()
   compose.onNodeWithText(context.getString(R.string.show_bedtime)).assertIsOn().performClick().assertIsOff()
   compose.onNodeWithText(context.getString(R.string.show_day_type)).assertIsOn().performClick().assertIsOff()
+ }
+
+ @Test fun liquidGlassSettingDefaultsOffAndTogglesPreference() {
+  val context = InstrumentationRegistry.getInstrumentation().targetContext
+  var state = previewState(Preferences())
+  assertFalse(state.config.prefs.liquidGlass)
+
+  compose.setContent {
+   var current by remember { mutableStateOf(state) }
+   SleepTheme(current.config.prefs) {
+    SettingsContent(
+     s = current,
+     onBack = {},
+     onEditor = {},
+     onUpdate = { transform ->
+      current = current.copy(config = transform(current.config))
+      state = current
+     },
+     initialScrollIndex = 4
+    )
+   }
+  }
+
+  val toggle = compose.onNodeWithText(context.getString(R.string.liquid_glass))
+  toggle.assertIsOff().performClick().assertIsOn()
+  compose.runOnIdle { assertTrue(state.config.prefs.liquidGlass) }
+  toggle.performClick().assertIsOff()
+  compose.runOnIdle { assertFalse(state.config.prefs.liquidGlass) }
  }
 }

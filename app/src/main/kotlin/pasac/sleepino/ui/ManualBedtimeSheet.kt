@@ -3,6 +3,7 @@ package pasac.sleepino.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,8 +42,8 @@ internal fun ManualBedtimeSheet(
  val delayMs = picked.toEpochMilli() - reference.toEpochMilli()
  val latestOnSaved by rememberUpdatedState(onSaved)
  val latestOnDismiss by rememberUpdatedState(onDismiss)
- ModalBottomSheet(
-  onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
+ AppModalBottomSheet(
+  onDismissRequest = onDismiss,
   sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   sheetGesturesEnabled = !submitting,
   properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !submitting, shouldDismissOnClickOutside = !submitting)
@@ -51,8 +52,14 @@ internal fun ManualBedtimeSheet(
    .padding(horizontal = 22.dp).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
    Text(stringResource(if (record == null) R.string.log_add_title else R.string.log_edit_title),
     style = MaterialTheme.typography.titleLarge)
-   OutlinedButton(onClick = { datePicker = true }, enabled = record == null && !submitting, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-    Text(bedtimeNightDate(chosenDate, p, locale))
+   if (LocalLiquidGlass.current) {
+    LiquidGlassOutlinedButton(onClick = { datePicker = true }, enabled = record == null && !submitting, shape = CircleShape, modifier = Modifier.fillMaxWidth().heightIn(min = GlassMetrics.ButtonHeight)) {
+     Text(bedtimeNightDate(chosenDate, p, locale))
+    }
+   } else {
+    OutlinedButton(onClick = { datePicker = true }, enabled = record == null && !submitting, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+     Text(bedtimeNightDate(chosenDate, p, locale))
+    }
    }
    TimeButton(R.string.log_time, minutes, p) { pickedMinutes = it }
    BedtimeStatusChip(delayMs, unscheduled, p, preview = true)
@@ -67,7 +74,7 @@ internal fun ManualBedtimeSheet(
     if (record != null) TextButton(onClick = { confirmDelete = true }, enabled = !submitting) { Text(stringResource(R.string.delete)) }
     Spacer(Modifier.weight(1f))
     TextButton(onClick = onDismiss, enabled = !submitting) { Text(stringResource(R.string.cancel)) }
-    Button(onClick = {
+    val submitManual = {
      submitting = true
      vm.recordManual(chosenDate, minutes, replace = record != null || existing != null) { result ->
       submitting = false
@@ -76,8 +83,13 @@ internal fun ManualBedtimeSheet(
        latestOnDismiss()
       }
      }
-    }, enabled = !future && !tooEarly && !submitting) {
-     Text(stringResource(if (record != null) R.string.save else if (existing != null) R.string.log_replace else R.string.log_record))
+    }
+    val submitLabel = stringResource(if (record != null) R.string.save else if (existing != null) R.string.log_replace else R.string.log_record)
+    val submitEnabled = !future && !tooEarly && !submitting
+    if (LocalLiquidGlass.current) {
+     LiquidGlassButton(onClick = submitManual, enabled = submitEnabled) { Text(submitLabel) }
+    } else {
+     Button(onClick = submitManual, enabled = submitEnabled) { Text(submitLabel) }
     }
    }
   }
@@ -109,7 +121,7 @@ internal fun ManualBedtimeSheet(
    }) { DatePicker(state = picker) }
   }
  }
- if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
+ if (confirmDelete) AppAlertDialog(onDismissRequest = { confirmDelete = false },
   title = { Text(stringResource(R.string.log_delete_confirm)) },
   confirmButton = { TextButton(onClick = { record?.let { vm.deleteRecord(it.key) }; confirmDelete = false; onDismiss() }) {
    Text(stringResource(R.string.delete))

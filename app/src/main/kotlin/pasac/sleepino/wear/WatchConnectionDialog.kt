@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pasac.sleepino.R
+import pasac.sleepino.ui.AppAlertDialog
+import pasac.sleepino.ui.LiquidGlassButton
+import pasac.sleepino.ui.LocalLiquidGlass
 
 @Composable
 internal fun WatchConnectionDialog(onDismiss: () -> Unit) {
@@ -51,7 +53,7 @@ internal fun WatchConnectionDialog(onDismiss: () -> Unit) {
         } else start(action)
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.watch_connection)) },
         text = {
@@ -79,7 +81,11 @@ internal fun WatchConnectionDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(onClick = { enable(WatchSyncService.ACTION_PAIR) }) { Text(stringResource(R.string.watch_generate_code)) }
+            if (LocalLiquidGlass.current) {
+                LiquidGlassButton(onClick = { enable(WatchSyncService.ACTION_PAIR) }) { Text(stringResource(R.string.watch_generate_code)) }
+            } else {
+                Button(onClick = { enable(WatchSyncService.ACTION_PAIR) }) { Text(stringResource(R.string.watch_generate_code)) }
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) } }
     )

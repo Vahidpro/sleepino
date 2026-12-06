@@ -59,7 +59,8 @@ import java.time.*
  val baseWake: Int = 420,
  val showYear: Boolean = true,
  val showBedtime: Boolean = true,
- val showDayType: Boolean = true
+ val showDayType: Boolean = true,
+ val liquidGlass: Boolean = false
 ) {
  init {
   require(language in setOf("system", "en", "fa")); require(weekStart in 1..7)

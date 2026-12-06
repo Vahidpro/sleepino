@@ -386,4 +386,6 @@
  <string name="watch_generate_code">دریافت کد اتصال</string>
  <string name="watch_enable_bluetooth">برای همگام سازی ساعت بلوتوث رو روشن کن.</string>
  <string name="watch_permission_or_start_failed">دسترسی دستگاه های نزدیک رو فعال کن و دوباره امتحان کن.</string>
+ <string name="liquid_glass">طراحی شیشه‌ای (Liquid Glass)</string>
+ <string name="liquid_glass_explanation">سطوح شفاف و لایه‌ای با درخشش نرم لبه‌ها و پس‌زمینه زنده.</string>
 </resources>
