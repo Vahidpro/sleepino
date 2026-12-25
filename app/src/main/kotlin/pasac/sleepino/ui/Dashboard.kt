@@ -8,9 +8,12 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -25,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -93,7 +98,8 @@ import java.time.format.TextStyle as DayNameStyle
   onOpenNightstand = { showNightstand = true },
   onOpenTimeline = { showTimeline = true },
   inThinkingWindow = activeThinking != null,
-  onOpenThinking = { showThinking = true }
+  onOpenThinking = { showThinking = true },
+  onToggleMinimal = { vm.update { it.copy(prefs = it.prefs.copy(minimalHome = !it.prefs.minimalHome)) } }
  )
 
  if (showRoutine) {
@@ -174,7 +180,8 @@ private data class HeroDateText(val main: String, val year: String?)
  onOpenNightstand: () -> Unit = {},
  onOpenTimeline: () -> Unit = {},
  inThinkingWindow: Boolean = false,
- onOpenThinking: () -> Unit = {}
+ onOpenThinking: () -> Unit = {},
+ onToggleMinimal: () -> Unit = {}
 ) {
  val p = s.config.prefs
  val locale = LocalConfiguration.current.locales[0]
@@ -203,6 +210,18 @@ private data class HeroDateText(val main: String, val year: String?)
   } else null
  }
  val showCaffeineBadge = caffeineCutoff != null && s.now.isBefore(caffeineCutoff) && !inRoutineWindow && !s.confirmed
+ val minimal = p.minimalHome
+ val hapticGlobal = LocalHapticFeedback.current
+ var showMinimalExit by remember { mutableStateOf(false) }
+ LaunchedEffect(minimal) {
+  if (!minimal) showMinimalExit = false
+ }
+ LaunchedEffect(showMinimalExit, minimal) {
+  if (minimal && showMinimalExit) {
+   delay(3500L)
+   showMinimalExit = false
+  }
+ }
  val colorSpec = motionSpec<Color>(reduced, MotionTokens.SkyMs)
  val skyTop by animateColorAsState(palette.top, colorSpec, label = "sky-top")
  val skyMid by animateColorAsState(palette.mid, colorSpec, label = "sky-mid")
@@ -245,6 +264,142 @@ private data class HeroDateText(val main: String, val year: String?)
   stringResource(R.string.snoozed_until, until)
  } else stringResource(if (overdue) R.string.bedtime_overdue else R.string.bedtime_countdown)
  val sizeMod = if (reduced || isInspection) Modifier else Modifier.animateContentSize(enterSpec(false))
+
+ if (minimal) {
+  BoxWithConstraints(
+   Modifier
+    .fillMaxSize()
+    .background(sky)
+    .pointerInput(Unit) {
+     detectTapGestures { showMinimalExit = !showMinimalExit }
+    }
+  ) {
+   val compact = maxHeight < 450.dp
+   val minimalCountdownSize = remember(compact) {
+    TextAutoSize.StepBased(
+     minFontSize = if (compact) 26.sp else 38.sp,
+     maxFontSize = if (compact) 52.sp else 82.sp,
+     stepSize = 2.sp
+    )
+   }
+   val overLight = palette.ink.luminance() < 0.25f
+   SkyIllustration(
+    phase = skyPhase,
+    reduced = reduced,
+    modifier = Modifier.fillMaxSize(),
+    parallaxOffset = skyParallax,
+    lunarPhase = lunarPhase,
+    interactive = false
+   )
+   SleepCelebrationRipple(celebrationTrigger, actionColor, Modifier.fillMaxSize())
+
+   AnimatedVisibility(
+    visible = showMinimalExit,
+    enter = fadeIn(enterSpec(reduced, MotionTokens.FastMs)),
+    exit = fadeOut(exitSpec(reduced, MotionTokens.FastMs)),
+    modifier = Modifier
+     .align(Alignment.TopCenter)
+     .windowInsetsPadding(WindowInsets.safeDrawing)
+     .padding(top = 14.dp)
+   ) {
+    val exitInt = remember { MutableInteractionSource() }
+    val exitContent: @Composable RowScope.() -> Unit = {
+     Icon(Icons.Rounded.FullscreenExit, null, Modifier.size(16.dp), tint = ink)
+     Text(stringResource(R.string.exit_minimal_home), style = MaterialTheme.typography.labelMedium, color = ink)
+    }
+    if (glass) {
+     LiquidGlassPill(
+      modifier = Modifier.heightIn(min = 38.dp).tactilePress(exitInt, 0.95f)
+       .clip(CircleShape).clickable(interactionSource = exitInt, indication = LocalIndication.current) {
+        hapticGlobal.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onToggleMinimal()
+       },
+      overLightBackdrop = overLight,
+      contentColor = ink,
+      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+      content = exitContent
+     )
+    } else {
+     Row(
+      Modifier.heightIn(min = 38.dp).tactilePress(exitInt, 0.95f).clip(CircleShape)
+       .background(ink.copy(alpha = 0.14f))
+       .clickable(interactionSource = exitInt, indication = LocalIndication.current) {
+        hapticGlobal.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onToggleMinimal()
+       }
+       .padding(horizontal = 14.dp, vertical = 7.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      content = exitContent
+     )
+    }
+   }
+
+   Box(
+    Modifier
+     .align(Alignment.BottomCenter)
+     .windowInsetsPadding(WindowInsets.safeDrawing)
+     .padding(horizontal = 24.dp, vertical = if (compact) 18.dp else 44.dp)
+     .widthIn(max = 560.dp)
+     .fillMaxWidth()
+     .clickable(
+      interactionSource = remember { MutableInteractionSource() },
+      indication = null
+     ) {
+      hapticGlobal.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+      onToggleMinimal()
+     },
+    contentAlignment = Alignment.Center
+   ) {
+    when (heroMode) {
+     HeroMode.COUNTDOWN -> {
+      AnimatedContent(
+       targetState = bedtime.minutes,
+       transitionSpec = { verticalTickerTransform(reduced, increasing = targetState > initialState, slideFraction = 0.14f, durationMillis = 190) },
+       label = "hero-countdown-minimal"
+      ) { mins ->
+       Text(
+        bedtimeDuration(mins, p),
+        modifier = Modifier.fillMaxWidth().hideOutgoingContent(mins != bedtime.minutes),
+        style = MaterialTheme.typography.displayLarge.copy(
+         lineHeight = TextUnit.Unspecified,
+         letterSpacing = 0.sp,
+         fontWeight = FontWeight.Black,
+         lineBreak = LineBreak.Heading,
+         shadow = Shadow(
+          color = if (overLight) Color.White.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.35f),
+          offset = Offset(0f, 3f),
+          blurRadius = 12f
+         )
+        ),
+        autoSize = minimalCountdownSize,
+        maxLines = 2,
+        textAlign = TextAlign.Center,
+        color = ink
+       )
+      }
+     }
+     HeroMode.CONFIRMED -> {
+      Text(
+       stringResource(R.string.rest_well),
+       style = MaterialTheme.typography.headlineLarge,
+       textAlign = TextAlign.Center,
+       color = ink
+      )
+     }
+     HeroMode.UNCONFIGURED -> {
+      Text(
+       stringResource(R.string.unconfigured_sleep),
+       style = MaterialTheme.typography.headlineMedium,
+       textAlign = TextAlign.Center,
+       color = ink
+      )
+     }
+    }
+   }
+  }
+  return
+ }
 
  if (glass) {
   val overLight = palette.ink.luminance() < 0.25f
@@ -449,6 +604,13 @@ private data class HeroDateText(val main: String, val year: String?)
           HeroMode.COUNTDOWN -> {
            AnimatedContent(
             targetState = bedtime.minutes,
+            modifier = Modifier.fillMaxWidth().clickable(
+             interactionSource = remember { MutableInteractionSource() },
+             indication = null
+            ) {
+             hapticGlobal.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+             onToggleMinimal()
+            },
             transitionSpec = { verticalTickerTransform(reduced, increasing = targetState > initialState, slideFraction = 0.14f, durationMillis = 190) },
             label = "hero-countdown-glass"
            ) { mins ->
@@ -794,6 +956,13 @@ private data class HeroDateText(val main: String, val year: String?)
        HeroMode.COUNTDOWN -> {
         AnimatedContent(
          targetState = bedtime.minutes,
+         modifier = Modifier.fillMaxWidth().clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null
+         ) {
+          hapticGlobal.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onToggleMinimal()
+         },
          transitionSpec = { verticalTickerTransform(reduced, increasing = targetState > initialState, slideFraction = 0.14f, durationMillis = 190) },
          label = "hero-countdown-classic"
         ) { mins ->

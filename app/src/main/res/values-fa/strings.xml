@@ -541,4 +541,7 @@
  <string name="log_tonight">امشب</string>
  <string name="log_optional_wake">ثبت بیداری و انرژی صبح</string>
  <string name="log_offset_on_time">سر وقت</string>
+ <string name="minimal_home">حالت خلوت صفحه اصلی</string>
+ <string name="minimal_home_desc">فقط انیمیشن آسمان و زمان باقی‌مانده نمایش داده بشه. با لمس شمارنده هر وقت خواستی عوضش کن.</string>
+ <string name="exit_minimal_home">نمایش دکمه‌ها</string>
 </resources>

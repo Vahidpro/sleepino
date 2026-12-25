@@ -64,7 +64,8 @@ import java.time.*
  val caffeineCutoffEnabled: Boolean = true,
  val caffeineCutoffHours: Int = 8,
  val skyParallax: Boolean = true,
- val interactiveSky: Boolean = true
+ val interactiveSky: Boolean = true,
+ val minimalHome: Boolean = false
 ) {
  init {
   require(language in setOf("system", "en", "fa")); require(weekStart in 1..7)

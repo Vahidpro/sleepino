@@ -506,5 +506,12 @@ internal fun HomeScreenDisplaySection(p: Preferences, onPrefs: ((Preferences) ->
   SwitchRow(R.string.show_bedtime, p.showBedtime, { v -> onPrefs { it.copy(showBedtime = v) } })
   RowDivider()
   SwitchRow(R.string.show_day_type, p.showDayType, { v -> onPrefs { it.copy(showDayType = v) } })
+  RowDivider()
+  SwitchRow(
+   title = R.string.minimal_home,
+   checked = p.minimalHome,
+   onChecked = { v -> onPrefs { it.copy(minimalHome = v) } },
+   description = R.string.minimal_home_desc
+  )
  }
 }

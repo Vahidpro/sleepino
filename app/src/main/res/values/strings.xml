@@ -541,4 +541,7 @@
  <string name="log_tonight">Tonight</string>
  <string name="log_optional_wake">Add wake-up &amp; energy</string>
  <string name="log_offset_on_time">On time</string>
+ <string name="minimal_home">Minimal home view</string>
+ <string name="minimal_home_desc">Show only the sky animation and remaining time. Tap the countdown anytime to toggle.</string>
+ <string name="exit_minimal_home">Show controls</string>
 </resources>

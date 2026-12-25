@@ -17,8 +17,8 @@ android {
   applicationId = "pasac.sleepino"
   minSdk = 26
   targetSdk = 36
-  versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 2
-  versionName = providers.gradleProperty("versionName").orNull ?: "1.1.0"
+  versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 3
+  versionName = providers.gradleProperty("versionName").orNull ?: "1.2.0"
   testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   vectorDrawables.useSupportLibrary = true
  }

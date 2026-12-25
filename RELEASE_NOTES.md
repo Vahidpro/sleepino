@@ -1,32 +1,29 @@
-# Sleepino 1.1.0 Release Notes
+# Sleepino 1.2.0 Release Notes
 
-**Sleepino 1.1.0** refines the bedtime experience with a new dark-mode past-bedtime sky animation, a full-bleed celestial canvas, expanded documentation screenshots, and automated per-architecture APK builds with SHA-256 verification.
-
----
-
-## ✨ What's New in Version 1.1.0
-
-### Sleep Log and Manual Entries
-- The weekly Sleep Log shows planned and reported bedtimes, highlights missed nights, and summarizes typical bedtime when enough records are available.
-- Add a bedtime for a past night or edit and delete an existing entry. The log marks manual entries and nights with sleep scheduling turned off.
-- Existing bedtime history migrates automatically when you update.
-
-### 🌑 Dark Eclipse Overdue Experience
-- **Night-Friendly Obsidian Palette**: Replaced the bright red overdue state with a soothing deep obsidian-midnight sky and warm candlelight-amber highlights that stay gentle on tired eyes at night.
-- **Purposeful Bedtime Animations**: Added a breathing lunar eclipse, an orbiting celestial clock trail, falling sandman stardust motes, and rising `Z` sleep cues to clearly communicate that bedtime has passed.
-- **Edge-to-Edge Sky Canvas**: Removed horizontal container bounds around the sky illustration so animations flow seamlessly from edge to edge.
-
-### 📦 Automated Multi-Architecture & Verified Releases
-- **Per-Architecture & Universal APKs**: Releases now include `universal`, `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86` APKs.
-- **SHA-256 Checksums**: Every release includes individual `.sha256` files, a combined `SHA256SUMS.txt`, and the APK signing certificate SHA-256 fingerprint.
+**Sleepino 1.2.0** introduces a major wave of calm sleep-wellness features, richer interactive celestial motion, offline breathing and quiet-mind audio, and a completely streamlined Settings and Schedule editing experience.
 
 ---
 
-## 🌙 Core Features
-- **Dynamic Sky Countdown**: Nine celestial and sleep-lifecycle phases (`Dawn`, `Morning`, `Day`, `Golden Hour`, `Twilight`, `Night`, `Wind-Down`, `Overdue`, and `Resting`) with reduced-motion support.
-- **Flexible Weekly & One-Day Schedules**: Independent sleep, work, and exercise schedules with overnight shifts, breaks, duration targets, and single-date overrides.
-- **Smart Reminders & Focus**: Bounded overdue reminders, cancellable snooze, exact-alarm scheduling, app-owned Do Not Disturb (Android 10+), and optional Digital Wellbeing / distraction alerts.
-- **Bilingual & Offline-First**: English and Persian (RTL, Estedad typography, Persian digits, Jalali calendar), 8 accent presets, Light/Dark/AMOLED/Dynamic themes, Room + DataStore local storage, JSON backup/restore, home widgets, and Quick Settings tile.
+## ✨ What's New in Version 1.2.0
+
+### 🌌 Living Celestial Sky & Minimal Home View
+- **Minimal / Zen Home Mode**: Tap the countdown (or toggle in *Settings → Appearance → Home screen*) to clear away all chrome and display only the full-screen animated sky and remaining time; tap anytime to bring controls back.
+- **Interactive & Parallax Sky**: Layered depth parallax driven by horizontal swipe and phone tilt, gentle nocturnal aurora borealis ribbons, real astronomical lunar phases, tap-to-wish shooting star ripples, and a live **9-Phase Sky Preview Studio** in Settings.
+- **Upgraded Motion System**: Per-digit odometer counters, animated progress rings, calm sleep-confirmation celebration ripple with haptics, staggered card reveals, and scroll-reactive Liquid Glass specular highlights—all respecting **Reduce motion** and Persian RTL.
+
+### 🌬️ Guided Breathing with Offline Audio & 🧘 Quiet Mind ("Do Nothing") Mode
+- **Guided Breathing (`4-7-8`, `4-4-4-4`, `4-6`)**: Synchronized moon & halo breathing with offline synthesized inhale/exhale airflow, singing-bowl phase chimes, gentle haptics, and one-tap sleep confirmation.
+- **Quiet Mind / Thinking Time**: Full-screen distraction-free timer (`5–30 min`) with silence or soft breeze ambience, start/end singing-bowl chime, optional post-session **Brain Dump** thought notes (included in JSON backups), plus schedulable daily `Thinking` time blocks shown in your 24h timeline and weekly balance.
+
+### 🌙 Bedtime Routine, Morning Check-in, Nightstand & Sleep Trends
+- **Bedtime Routine Checklist & Editor**: Animated routine checklist during wind-down with circular progress ring, spring checkmarks, and a customizable editor with quick suggestions.
+- **Morning Check-in & 14-Day Trends**: Fast 1-tap wake-up time and 1–5 morning energy rating, current/best on-time streaks, animated 14-day scheduled-vs-actual bedtime trend chart with consistency score, and Room database migration `v2 -> v3` (100% compatible with existing backups).
+- **24-Hour Daily Timeline & Caffeine Cutoff**: Interactive 24h visual breakdown with configurable caffeine cutoff marker on both Dashboard and Reports.
+- **AMOLED Nightstand Clock**: True-black bedside clock with swipe brightness dimming, keep-screen-on, and 60-second OLED pixel drift.
+
+### ⚙️ Streamlined Settings, Sleep Arc Dial & Quick Setup
+- **Settings Hub + 4 Focused Sub-Screens**: Reorganized into 4 clean groups with tinted icon badges, live summaries, a conditional permission attention banner, and a live mini preview card inside Appearance.
+- **Effortless Schedule Editors**: Interactive 24-hour **Sleep Arc Dial** (drag Moon & Sun handles with 15-min haptic detents), 3-step **Quick Schedule Setup** wizard with lifestyle templates, compact 7-day circle selectors, inline `±15m` time cards, 1-tap override actions, and a redesigned **Manual Bedtime Entry** sheet with quick night/offset chips and optional wake-up logging.
 
 ---
 
