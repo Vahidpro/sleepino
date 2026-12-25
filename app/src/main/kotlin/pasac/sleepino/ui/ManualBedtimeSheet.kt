@@ -203,11 +203,12 @@ internal fun ManualBedtimeSheet(
      verticalAlignment = Alignment.CenterVertically,
      horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-     Text(
+     AnimatedValueText(
       stringResource(R.string.log_planned, clockText(reference, p, locale)),
       Modifier.weight(1f),
       style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      label = "manual-planned-bedtime"
      )
      BedtimeStatusChip(delayMs, unscheduled, p, preview = true)
     }
@@ -252,7 +253,11 @@ internal fun ManualBedtimeSheet(
     AnimatedVisibility(includeWake, enter = sectionEnter(reduced), exit = sectionExit(reduced)) {
      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
       QuickTimeCard(R.string.morning_checkin_wake_time, wakeMinutes, p) { wakeMinutes = it }
-      if (wakeValid) {
+      AnimatedVisibility(
+       visible = wakeValid,
+       enter = sectionEnter(reduced),
+       exit = sectionExit(reduced)
+      ) {
        Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -286,6 +291,16 @@ internal fun ManualBedtimeSheet(
          enterSpec(reduced, MotionTokens.FastMs),
          label = "manual-qbg-$score"
         )
+        val borderTint by animateColorAsState(
+         if (isSel) qColor else Color.Transparent,
+         enterSpec(reduced, MotionTokens.FastMs),
+         label = "manual-qborder-$score"
+        )
+        val iconTint by animateColorAsState(
+         if (isSel) qColor else MaterialTheme.colorScheme.onSurfaceVariant,
+         enterSpec(reduced, MotionTokens.FastMs),
+         label = "manual-qicon-$score"
+        )
         val qLabel = stringResource(qLabels[score - 1])
         val qInt = remember { MutableInteractionSource() }
         Box(
@@ -294,7 +309,7 @@ internal fun ManualBedtimeSheet(
           .graphicsLayer { scaleX = scale; scaleY = scale }
           .clip(CircleShape)
           .background(bg)
-          .border(if (isSel) 1.6.dp else 0.dp, if (isSel) qColor else Color.Transparent, CircleShape)
+          .border(1.6.dp, borderTint, CircleShape)
           .clickable(interactionSource = qInt, indication = LocalIndication.current, role = Role.RadioButton) {
            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
            quality = score
@@ -302,7 +317,7 @@ internal fun ManualBedtimeSheet(
           .semantics { selected = isSel; contentDescription = qLabel },
          contentAlignment = Alignment.Center
         ) {
-         Icon(qualityIcon(score), null, tint = if (isSel) qColor else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+         Icon(qualityIcon(score), null, tint = iconTint, modifier = Modifier.size(22.dp))
         }
        }
       }

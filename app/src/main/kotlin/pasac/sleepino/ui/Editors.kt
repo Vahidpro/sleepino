@@ -2,6 +2,7 @@
 package pasac.sleepino.ui
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -15,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -372,10 +374,16 @@ internal fun CompactDayRow(
      enterSpec(reduced, MotionTokens.FastMs),
      label = "day-circle-fg-${day.value}"
     )
+    val chosenScale by animateFloatAsState(
+     if (chosen) 1.05f else 1f,
+     softSpring(reduced),
+     label = "day-circle-scale-${day.value}"
+    )
     val interactions = remember { MutableInteractionSource() }
     Box(
      Modifier
       .size(40.dp)
+      .graphicsLayer { scaleX = chosenScale; scaleY = chosenScale }
       .tactilePress(interactions, 0.90f)
       .clip(CircleShape)
       .background(bg)
@@ -685,7 +693,11 @@ internal fun ActivityEditorContent(
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
    Text(stringResource(R.string.active_days), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
    val spanMin = sleepSpanMinutes(quickStart, quickEnd)
-   if (quickStart != quickEnd) {
+   androidx.compose.animation.AnimatedVisibility(
+    visible = quickStart != quickEnd,
+    enter = pillEnter(reduced),
+    exit = pillExit(reduced)
+   ) {
     BedtimeLabel(duration(context, spanMin * 60L, p), kindColor(kind))
    }
   }

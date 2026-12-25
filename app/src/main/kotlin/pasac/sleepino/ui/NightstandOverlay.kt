@@ -6,8 +6,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -132,6 +130,7 @@ fun NightstandOverlay(
   Box(
    Modifier
     .fillMaxSize()
+    .overlayEntryMotion()
     .background(Color.Black)
     .pointerInput(Unit) {
      detectTapGestures { showControls = !showControls }
@@ -177,8 +176,8 @@ fun NightstandOverlay(
 
    AnimatedVisibility(
     visible = showBrightnessPill,
-    enter = fadeIn(enterSpec(reduced, MotionTokens.FastMs)),
-    exit = fadeOut(exitSpec(reduced, MotionTokens.FastMs)),
+    enter = minimalRevealEnter(reduced),
+    exit = minimalRevealExit(reduced),
     modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)
    ) {
     Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.08f)) {
@@ -194,8 +193,8 @@ fun NightstandOverlay(
 
    AnimatedVisibility(
     visible = showControls,
-    enter = fadeIn(enterSpec(reduced, MotionTokens.FastMs)),
-    exit = fadeOut(exitSpec(reduced, MotionTokens.FastMs)),
+    enter = sectionEnter(reduced),
+    exit = sectionExit(reduced),
     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 20.dp, end = 20.dp)
    ) {
     Column(

@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -468,7 +469,8 @@ fun Modifier.liquidGlass(
  borderHighlight: Color? = null,
  borderWidth: Dp = GlassMetrics.BorderWidth,
  pressProgress: Float = 0f,
- shadowScale: Float = 1f
+ shadowScale: Float = 1f,
+ chromeAlpha: Float = 1f
 ): Modifier {
  val theme = LocalLiquidGlassTheme.current
  val backdrop = LocalGlassBackdrop.current
@@ -526,7 +528,16 @@ fun Modifier.liquidGlass(
    if (coords.isAttached) posHolder.value = coords.positionInRoot()
   }
   .drawBehind {
-   if (size.minDimension <= 0f) return@drawBehind
+   if (size.minDimension <= 0f || chromeAlpha <= 0.002f) return@drawBehind
+   val useLayer = chromeAlpha < 0.999f
+   if (useLayer) {
+    val pad = 16.dp.toPx()
+    drawContext.canvas.saveLayer(
+     Rect(-pad, -pad, size.width + pad, size.height + pad),
+     Paint().apply { alpha = chromeAlpha.coerceIn(0f, 1f) }
+    )
+   }
+   try {
    val outline = shape.createOutline(size, layoutDirection, this)
    val outlinePath = Path().apply { addOutline(outline) }
 
@@ -684,6 +695,9 @@ fun Modifier.liquidGlass(
    if (borderHighlight != null) {
     drawPath(outlinePath, borderHighlight, style = Stroke(width = 1.6.dp.toPx()))
    }
+   } finally {
+    if (useLayer) drawContext.canvas.restore()
+   }
   }
 }
 
@@ -698,6 +712,7 @@ fun LiquidGlassSurface(
  cornerRadiusHint: Dp = GlassMetrics.PanelRadius,
  borderHighlight: Color? = null,
  contentColor: Color = MaterialTheme.colorScheme.onSurface,
+ chromeAlpha: Float = 1f,
  content: @Composable BoxScope.() -> Unit
 ) {
  CompositionLocalProvider(
@@ -713,9 +728,10 @@ fun LiquidGlassSurface(
      tint = tint,
      refract = refract,
      cornerRadiusHint = cornerRadiusHint,
-     borderHighlight = borderHighlight
+     borderHighlight = borderHighlight,
+     chromeAlpha = chromeAlpha
     )
-    .clip(shape),
+    .then(if (chromeAlpha > 0.02f) Modifier.clip(shape) else Modifier),
    content = content
   )
  }

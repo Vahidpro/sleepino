@@ -1,5 +1,7 @@
 package pasac.sleepino.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -9,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -152,6 +156,7 @@ fun BreathingOverlay(
   Box(
    Modifier
     .fillMaxSize()
+    .overlayEntryMotion()
     .background(Brush.verticalGradient(listOf(palette.top, palette.mid, palette.bottom)))
   ) {
    SkyIllustration(
@@ -188,27 +193,49 @@ fun BreathingOverlay(
       color = palette.ink
      )
      Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+      val soundTint by animateColorAsState(
+       if (soundEnabled) palette.ink else palette.muted.copy(alpha = 0.55f),
+       enterSpec(reduced, MotionTokens.FastMs),
+       label = "breath-sound-tint"
+      )
+      val hapticsTint by animateColorAsState(
+       if (hapticsEnabled) palette.ink else palette.muted.copy(alpha = 0.55f),
+       enterSpec(reduced, MotionTokens.FastMs),
+       label = "breath-haptics-tint"
+      )
       LiquidGlassIconButton(
        onClick = { soundEnabled = !soundEnabled },
        overLightBackdrop = false,
-       contentColor = if (soundEnabled) palette.ink else palette.muted.copy(alpha = 0.55f)
+       contentColor = soundTint
       ) {
-       Icon(
-        if (soundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-        stringResource(R.string.breathing_sound),
-        Modifier.size(20.dp)
-       )
+       AnimatedContent(
+        targetState = soundEnabled,
+        transitionSpec = { swapTransform(reduced, MotionTokens.FastMs, scale = 0.78f) },
+        label = "breath-sound-icon"
+       ) { on ->
+        Icon(
+         if (on) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+         stringResource(R.string.breathing_sound),
+         Modifier.size(20.dp).hideOutgoingContent(on != soundEnabled)
+        )
+       }
       }
       LiquidGlassIconButton(
        onClick = { hapticsEnabled = !hapticsEnabled },
        overLightBackdrop = false,
-       contentColor = if (hapticsEnabled) palette.ink else palette.muted.copy(alpha = 0.55f)
+       contentColor = hapticsTint
       ) {
-       Icon(
-        if (hapticsEnabled) Icons.Rounded.Vibration else Icons.Rounded.MobileOff,
-        stringResource(R.string.breathing_haptics),
-        Modifier.size(20.dp)
-       )
+       AnimatedContent(
+        targetState = hapticsEnabled,
+        transitionSpec = { swapTransform(reduced, MotionTokens.FastMs, scale = 0.78f) },
+        label = "breath-haptics-icon"
+       ) { on ->
+        Icon(
+         if (on) Icons.Rounded.Vibration else Icons.Rounded.MobileOff,
+         stringResource(R.string.breathing_haptics),
+         Modifier.size(20.dp).hideOutgoingContent(on != hapticsEnabled)
+        )
+       }
       }
      }
     }
@@ -277,10 +304,11 @@ fun BreathingOverlay(
        increasing = false,
        label = "breathing-seconds"
       )
-      Text(
+      AnimatedValueText(
        stringResource(R.string.breathing_cycles, number(cycles, p, locale)),
        style = MaterialTheme.typography.labelMedium,
-       color = palette.muted
+       color = palette.muted,
+       label = "breathing-cycles"
       )
      }
     }
@@ -297,15 +325,22 @@ fun BreathingOverlay(
       shape = CircleShape,
       modifier = Modifier.weight(1f).heightIn(min = 48.dp)
      ) {
-      Icon(
-       if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-       null,
-       Modifier.size(18.dp)
-      )
+      AnimatedContent(
+       targetState = running,
+       transitionSpec = { swapTransform(reduced, MotionTokens.FastMs, scale = 0.78f) },
+       label = "breath-run-icon"
+      ) { isRunning ->
+       Icon(
+        if (isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+        null,
+        Modifier.size(18.dp).hideOutgoingContent(isRunning != running)
+       )
+      }
       Spacer(Modifier.width(6.dp))
-      Text(
+      AnimatedValueText(
        stringResource(if (running) R.string.breathing_pause else R.string.breathing_resume),
-       textAlign = TextAlign.Center
+       textAlign = TextAlign.Center,
+       label = "breath-run-label"
       )
      }
      if (showGoToSleep) {

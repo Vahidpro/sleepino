@@ -5,6 +5,9 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -187,6 +191,7 @@ private fun AppearanceLivePreviewCard(
  modifier: Modifier = Modifier
 ) {
  val reduced = LocalReducedMotion.current
+ val isInspection = LocalInspectionMode.current
  val palette = skyPalette(SkyPhase.NIGHT)
  val lunar = remember(s.now) { lunarPhaseFraction(s.now) }
  val shape = RoundedCornerShape(24.dp)
@@ -197,6 +202,18 @@ private fun AppearanceLivePreviewCard(
   else dateText(localDate, p, locale, short = true)
  }
  val workDay = s.today.workdays > 0
+ val pillBgTarget = when {
+  p.minimalHome -> Color.Transparent
+  p.liquidGlass -> Color.White.copy(alpha = 0.16f)
+  else -> Color.Black.copy(alpha = 0.22f)
+ }
+ val pillBg by animateColorAsState(pillBgTarget, enterSpec(reduced, MotionTokens.ThemeMs), label = "preview-pill-bg")
+ val pillScale by animateFloatAsState(
+  if (p.minimalHome) 1.12f else 1f,
+  enterSpec(reduced, MotionTokens.ThemeMs),
+  label = "preview-pill-scale"
+ )
+ val rowSizeMod = if (reduced || isInspection) Modifier else Modifier.animateContentSize(enterSpec(false))
 
  Box(
   modifier
@@ -217,52 +234,84 @@ private fun AppearanceLivePreviewCard(
    verticalArrangement = Arrangement.SpaceBetween,
    horizontalAlignment = Alignment.CenterHorizontally
   ) {
-   Text(
-    datePreview,
-    style = MaterialTheme.typography.labelMedium,
-    color = palette.muted,
-    maxLines = 1,
-    overflow = TextOverflow.Ellipsis
-   )
-   val pillBg = if (p.liquidGlass) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.22f)
-   Surface(shape = CircleShape, color = pillBg) {
-    Text(
+   AnimatedVisibility(
+    visible = !p.minimalHome,
+    enter = topBarEnter(reduced),
+    exit = topBarExit(reduced)
+   ) {
+    AnimatedValueText(
+     datePreview,
+     style = MaterialTheme.typography.labelMedium,
+     color = palette.muted,
+     maxLines = 1,
+     overflow = TextOverflow.Ellipsis,
+     label = "preview-date"
+    )
+   }
+   Surface(
+    shape = CircleShape,
+    color = pillBg,
+    modifier = Modifier.graphicsLayer { scaleX = pillScale; scaleY = pillScale }
+   ) {
+    AnimatedValueText(
      minutesText(p.baseBedtime, p, locale),
      Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
      style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-     color = palette.ink
+     color = palette.ink,
+     label = "preview-bedtime"
     )
    }
-   Row(
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically
+   AnimatedVisibility(
+    visible = !p.minimalHome,
+    enter = sectionEnter(reduced),
+    exit = sectionExit(reduced)
    ) {
-    if (p.showDayType) {
-     Surface(shape = CircleShape, color = palette.ink.copy(alpha = 0.14f)) {
+    Row(
+     modifier = rowSizeMod,
+     horizontalArrangement = Arrangement.spacedBy(8.dp),
+     verticalAlignment = Alignment.CenterVertically
+    ) {
+     androidx.compose.animation.AnimatedVisibility(
+      visible = p.showDayType,
+      enter = badgeEnter(reduced),
+      exit = badgeExit(reduced)
+     ) {
+      Surface(shape = CircleShape, color = palette.ink.copy(alpha = 0.14f)) {
+       Text(
+        stringResource(if (workDay) R.string.work_day else R.string.rest_day),
+        Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+        color = palette.muted
+       )
+      }
+     }
+     androidx.compose.animation.AnimatedVisibility(
+      visible = p.showBedtime && s.occurrence != null,
+      enter = badgeEnter(reduced),
+      exit = badgeExit(reduced)
+     ) {
+      s.occurrence?.let { occ ->
+       Surface(shape = CircleShape, color = palette.ink.copy(alpha = 0.14f)) {
+        Text(
+         clockText(occ.start, p, locale),
+         Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+         color = palette.muted
+        )
+       }
+      }
+     }
+     androidx.compose.animation.AnimatedVisibility(
+      visible = !p.showDayType && (!p.showBedtime || s.occurrence == null),
+      enter = badgeEnter(reduced),
+      exit = badgeExit(reduced)
+     ) {
       Text(
-       stringResource(if (workDay) R.string.work_day else R.string.rest_day),
-       Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-       style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-       color = palette.muted
+       stringResource(R.string.settings_live_preview_hint),
+       style = MaterialTheme.typography.labelSmall,
+       color = palette.muted.copy(alpha = 0.85f)
       )
      }
-    }
-    if (p.showBedtime && s.occurrence != null) {
-     Surface(shape = CircleShape, color = palette.ink.copy(alpha = 0.14f)) {
-      Text(
-       clockText(s.occurrence.start, p, locale),
-       Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-       style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-       color = palette.muted
-      )
-     }
-    }
-    if (!p.showDayType && (!p.showBedtime || s.occurrence == null)) {
-     Text(
-      stringResource(R.string.settings_live_preview_hint),
-      style = MaterialTheme.typography.labelSmall,
-      color = palette.muted.copy(alpha = 0.85f)
-     )
     }
    }
   }

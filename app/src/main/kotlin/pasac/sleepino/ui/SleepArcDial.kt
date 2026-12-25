@@ -1,5 +1,8 @@
 package pasac.sleepino.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -65,6 +68,7 @@ internal fun SleepArcDial(
  val context = LocalContext.current
  val locale = LocalConfiguration.current.locales[0]
  val haptic = LocalHapticFeedback.current
+ val reduced = LocalReducedMotion.current
  val curBed by rememberUpdatedState(bedtimeMinutes)
  val curWake by rememberUpdatedState(wakeMinutes)
  val curOnChange by rememberUpdatedState(onChange)
@@ -79,6 +83,36 @@ internal fun SleepArcDial(
  var dragStartMinutes by remember { mutableIntStateOf(0) }
  var dragOrigBed by remember { mutableIntStateOf(0) }
  var dragOrigWake by remember { mutableIntStateOf(0) }
+
+ val targetStartDeg = minutesToAngleDeg(bedtimeMinutes)
+ val targetSweepDeg = (sleepMin / 1440f) * 360f
+ val animStartDeg = remember { Animatable(targetStartDeg) }
+ LaunchedEffect(targetStartDeg, activeDrag, reduced) {
+  if (reduced || activeDrag != ArcDragTarget.NONE) {
+   animStartDeg.snapTo(targetStartDeg)
+  } else {
+   val current = animStartDeg.value
+   var delta = (targetStartDeg - current) % 360f
+   if (delta > 180f) delta -= 360f
+   if (delta < -180f) delta += 360f
+   animStartDeg.animateTo(current + delta, enterSpec(false, MotionTokens.StandardMs))
+  }
+ }
+ val animatedSweepDeg by animateFloatAsState(
+  targetValue = targetSweepDeg,
+  animationSpec = if (reduced || activeDrag != ArcDragTarget.NONE) snap() else enterSpec(false, MotionTokens.StandardMs),
+  label = "arc-sweep-deg"
+ )
+ val bedHandleActive by animateFloatAsState(
+  if (activeDrag == ArcDragTarget.BEDTIME) 1f else 0f,
+  enterSpec(reduced, MotionTokens.FastMs),
+  label = "arc-bed-handle"
+ )
+ val wakeHandleActive by animateFloatAsState(
+  if (activeDrag == ArcDragTarget.WAKE) 1f else 0f,
+  enterSpec(reduced, MotionTokens.FastMs),
+  label = "arc-wake-handle"
+ )
 
  Column(
   modifier.fillMaxWidth(),
@@ -190,8 +224,8 @@ internal fun SleepArcDial(
      }
 
      // Active sleep arc
-     val startDeg = minutesToAngleDeg(bedtimeMinutes)
-     val sweepDeg = (sleepMin / 1440f) * 360f
+     val startDeg = animStartDeg.value
+     val sweepDeg = animatedSweepDeg
      drawArc(
       brush = Brush.sweepGradient(listOf(SleepColor, FreeColor, SleepColor)),
       startAngle = startDeg,
@@ -203,16 +237,16 @@ internal fun SleepArcDial(
      )
 
      // Bedtime (Moon) and Wake (Sun) handles
-     fun drawHandle(deg: Float, accent: Color, active: Boolean) {
+     fun drawHandle(deg: Float, accent: Color, activeAmt: Float) {
       val rad = deg * PI / 180.0
       val pt = Offset(center.x + (cos(rad) * radius).toFloat(), center.y + (sin(rad) * radius).toFloat())
-      val haloR = (if (active) 20f else 16f).dp.toPx()
-      drawCircle(accent.copy(alpha = if (active) 0.34f else 0.22f), haloR, pt)
-      drawCircle(surfaceColor, (if (active) 12.5f else 11f).dp.toPx(), pt)
-      drawCircle(accent, (if (active) 8.5f else 7.5f).dp.toPx(), pt)
+      val haloR = (16f + 4f * activeAmt).dp.toPx()
+      drawCircle(accent.copy(alpha = 0.22f + 0.12f * activeAmt), haloR, pt)
+      drawCircle(surfaceColor, (11f + 1.5f * activeAmt).dp.toPx(), pt)
+      drawCircle(accent, (7.5f + 1f * activeAmt).dp.toPx(), pt)
      }
-     drawHandle(startDeg, SleepColor, activeDrag == ArcDragTarget.BEDTIME)
-     drawHandle(startDeg + sweepDeg, ExerciseColor, activeDrag == ArcDragTarget.WAKE)
+     drawHandle(startDeg, SleepColor, bedHandleActive)
+     drawHandle(startDeg + sweepDeg, ExerciseColor, wakeHandleActive)
     }
 
     // Cardinal 00 / 06 / 12 / 18 markers

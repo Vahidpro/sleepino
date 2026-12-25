@@ -4,6 +4,7 @@ package pasac.sleepino.ui
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -119,6 +121,7 @@ fun QuietMindOverlay(
   Box(
    Modifier
     .fillMaxSize()
+    .overlayEntryMotion()
     .background(Brush.verticalGradient(listOf(palette.top, palette.mid, palette.bottom)))
     .pointerInput(stage) {
      if (stage == QuietStage.ACTIVE) {
@@ -144,8 +147,8 @@ fun QuietMindOverlay(
     // Top bar (fades away gently during active session unless tapped)
     AnimatedVisibility(
      visible = stage != QuietStage.ACTIVE || showControls,
-     enter = fadeIn(enterSpec(reduced, MotionTokens.FastMs)),
-     exit = fadeOut(exitSpec(reduced, MotionTokens.FastMs))
+     enter = minimalRevealEnter(reduced),
+     exit = minimalRevealExit(reduced)
     ) {
      Row(
       Modifier.fillMaxWidth(),
@@ -164,28 +167,52 @@ fun QuietMindOverlay(
        style = MaterialTheme.typography.titleMedium,
        color = palette.ink
       )
-      if (stage == QuietStage.SETUP && s.thoughts.isNotEmpty()) {
-       LiquidGlassIconButton(
-        onClick = { showHistory = true },
-        overLightBackdrop = false,
-        contentColor = palette.ink
-       ) {
-        Icon(Icons.Rounded.History, stringResource(R.string.thinking_notes_title), Modifier.size(20.dp))
+      val trailingMode = when {
+       stage == QuietStage.SETUP && s.thoughts.isNotEmpty() -> 1
+       stage == QuietStage.ACTIVE -> 2
+       else -> 0
+      }
+      AnimatedContent(
+       targetState = trailingMode,
+       transitionSpec = { swapTransform(reduced, MotionTokens.FastMs, scale = 0.85f) },
+       label = "quiet-top-trailing"
+      ) { mode ->
+       Box(Modifier.hideOutgoingContent(mode != trailingMode)) {
+        when (mode) {
+         1 -> LiquidGlassIconButton(
+          onClick = { showHistory = true },
+          overLightBackdrop = false,
+          contentColor = palette.ink
+         ) {
+          Icon(Icons.Rounded.History, stringResource(R.string.thinking_notes_title), Modifier.size(20.dp))
+         }
+         2 -> {
+          val breezeTint by animateColorAsState(
+           if (breezeEnabled) palette.ink else palette.muted.copy(alpha = 0.55f),
+           enterSpec(reduced, MotionTokens.FastMs),
+           label = "quiet-breeze-tint"
+          )
+          LiquidGlassIconButton(
+           onClick = { breezeEnabled = !breezeEnabled },
+           overLightBackdrop = false,
+           contentColor = breezeTint
+          ) {
+           AnimatedContent(
+            targetState = breezeEnabled,
+            transitionSpec = { swapTransform(reduced, MotionTokens.FastMs, scale = 0.78f) },
+            label = "quiet-breeze-icon"
+           ) { on ->
+            Icon(
+             if (on) Icons.Rounded.Air else Icons.AutoMirrored.Rounded.VolumeOff,
+             stringResource(R.string.thinking_ambience_breeze),
+             Modifier.size(20.dp).hideOutgoingContent(on != breezeEnabled)
+            )
+           }
+          }
+         }
+         else -> Spacer(Modifier.size(48.dp))
+        }
        }
-      } else if (stage == QuietStage.ACTIVE) {
-       LiquidGlassIconButton(
-        onClick = { breezeEnabled = !breezeEnabled },
-        overLightBackdrop = false,
-        contentColor = if (breezeEnabled) palette.ink else palette.muted.copy(alpha = 0.55f)
-       ) {
-        Icon(
-         if (breezeEnabled) Icons.Rounded.Air else Icons.Rounded.VolumeOff,
-         stringResource(R.string.thinking_ambience_breeze),
-         Modifier.size(20.dp)
-        )
-       }
-      } else {
-       Spacer(Modifier.size(44.dp))
       }
      }
     }
@@ -315,7 +342,10 @@ fun QuietMindOverlay(
             ) {
              Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null, Modifier.size(18.dp))
              Spacer(Modifier.width(6.dp))
-             Text(stringResource(if (paused) R.string.breathing_resume else R.string.breathing_pause))
+             AnimatedValueText(
+              stringResource(if (paused) R.string.breathing_resume else R.string.breathing_pause),
+              label = "quiet-pause-label"
+             )
             }
             LiquidGlassButton(
              onClick = {
@@ -332,7 +362,11 @@ fun QuietMindOverlay(
             }
            }
           }
-          if (!showControls && !paused) {
+          androidx.compose.animation.AnimatedVisibility(
+           visible = !showControls && !paused,
+           enter = fadeIn(enterSpec(reduced, MotionTokens.FastMs)),
+           exit = fadeOut(exitSpec(reduced, MotionTokens.FastMs))
+          ) {
            Text(
             stringResource(R.string.thinking_active_hint),
             style = MaterialTheme.typography.labelSmall,
@@ -439,45 +473,55 @@ private fun ThoughtNotesSheet(
  onDelete: (String) -> Unit,
  onDismiss: () -> Unit
 ) {
+ val reduced = LocalReducedMotion.current
  AppModalBottomSheet(onDismissRequest = onDismiss) {
   Column(
    Modifier.fillMaxWidth().fillMaxHeight(0.75f).padding(horizontal = 22.dp).padding(bottom = 24.dp),
    verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
    Text(stringResource(R.string.thinking_notes_title), style = glassSheetTitleStyle())
-   if (notes.isEmpty()) {
-    Text(
-     stringResource(R.string.thinking_notes_empty),
-     style = MaterialTheme.typography.bodyMedium,
-     color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-   } else {
-    LazyColumn(
-     Modifier.weight(1f).fillMaxWidth(),
-     verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-     items(notes, key = { it.id }) { note ->
-      val inst = Instant.ofEpochMilli(note.createdAt)
-      val date = inst.atZone(p.zone()).toLocalDate()
-      Surface(
-       shape = RoundedCornerShape(16.dp),
-       color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (LocalLiquidGlass.current) 0.25f else 0.45f),
-       modifier = Modifier.fillMaxWidth()
+   AnimatedContent(
+    targetState = notes.isEmpty(),
+    modifier = Modifier.weight(1f).fillMaxWidth(),
+    transitionSpec = { swapTransform(reduced) },
+    label = "thought-notes-empty"
+   ) { empty ->
+    Box(Modifier.fillMaxSize().hideOutgoingContent(empty != notes.isEmpty())) {
+     if (empty) {
+      Text(
+       stringResource(R.string.thinking_notes_empty),
+       style = MaterialTheme.typography.bodyMedium,
+       color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+     } else {
+      LazyColumn(
+       Modifier.fillMaxSize(),
+       verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
-       Row(
-        Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-        verticalAlignment = Alignment.Top
-       ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-         Text(note.text, style = MaterialTheme.typography.bodyMedium)
-         Text(
-          "${dateText(date, p, locale, short = true)} · ${clockText(inst, p, locale)} · ${stringResource(R.string.n_min, number(note.durationMinutes, p, locale))}",
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-         )
-        }
-        IconButton(onClick = { onDelete(note.id) }, modifier = Modifier.size(40.dp)) {
-         Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.delete), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+       items(notes, key = { it.id }) { note ->
+        val inst = Instant.ofEpochMilli(note.createdAt)
+        val date = inst.atZone(p.zone()).toLocalDate()
+        Surface(
+         shape = RoundedCornerShape(16.dp),
+         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (LocalLiquidGlass.current) 0.25f else 0.45f),
+         modifier = Modifier.fillMaxWidth().then(if (reduced) Modifier else Modifier.animateItem())
+        ) {
+         Row(
+          Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+          verticalAlignment = Alignment.Top
+         ) {
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+           Text(note.text, style = MaterialTheme.typography.bodyMedium)
+           Text(
+            "${dateText(date, p, locale, short = true)} · ${clockText(inst, p, locale)} · ${stringResource(R.string.n_min, number(note.durationMinutes, p, locale))}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+           )
+          }
+          IconButton(onClick = { onDelete(note.id) }, modifier = Modifier.size(40.dp)) {
+           Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.delete), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
+         }
         }
        }
       }

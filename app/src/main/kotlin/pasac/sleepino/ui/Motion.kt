@@ -20,11 +20,13 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -142,6 +144,26 @@ internal fun badgeEnter(reduced: Boolean): EnterTransition = if (reduced) EnterT
 internal fun badgeExit(reduced: Boolean): ExitTransition = if (reduced) ExitTransition.None else
  fadeOut(exitSpec(false, MotionTokens.FastMs)) +
   scaleOut(exitSpec(false, MotionTokens.FastMs), targetScale = 0.90f)
+
+internal fun topBarEnter(reduced: Boolean): EnterTransition = if (reduced) EnterTransition.None else
+ fadeIn(enterSpec(false, MotionTokens.ThemeMs)) +
+  slideInVertically(enterSpec(false, MotionTokens.ThemeMs)) { -(it * 0.45f).toInt() } +
+  expandVertically(enterSpec(false, MotionTokens.ThemeMs), expandFrom = Alignment.Top)
+
+internal fun topBarExit(reduced: Boolean): ExitTransition = if (reduced) ExitTransition.None else
+ fadeOut(exitSpec(false, MotionTokens.StandardMs)) +
+  slideOutVertically(exitSpec(false, MotionTokens.StandardMs)) { -(it * 0.45f).toInt() } +
+  shrinkVertically(exitSpec(false, MotionTokens.StandardMs), shrinkTowards = Alignment.Top)
+
+internal fun minimalRevealEnter(reduced: Boolean): EnterTransition = if (reduced) EnterTransition.None else
+ fadeIn(enterSpec(false, MotionTokens.StandardMs)) +
+  slideInVertically(enterSpec(false, MotionTokens.StandardMs)) { -(it * 0.35f).toInt() } +
+  scaleIn(enterSpec(false, MotionTokens.StandardMs), initialScale = 0.92f)
+
+internal fun minimalRevealExit(reduced: Boolean): ExitTransition = if (reduced) ExitTransition.None else
+ fadeOut(exitSpec(false, MotionTokens.ExitMs)) +
+  slideOutVertically(exitSpec(false, MotionTokens.ExitMs)) { -(it * 0.35f).toInt() } +
+  scaleOut(exitSpec(false, MotionTokens.ExitMs), targetScale = 0.92f)
 
 internal fun slideDirectionSign(forward: Boolean, isRtl: Boolean): Int =
  if (forward xor isRtl) 1 else -1
@@ -288,6 +310,24 @@ internal fun Modifier.dialogEntryMotion(): Modifier {
   alpha = p
   scaleX = 0.92f + 0.08f * p
   scaleY = 0.92f + 0.08f * p
+  translationY = (1f - p) * slidePx
+ }
+}
+
+@Composable
+internal fun Modifier.overlayEntryMotion(): Modifier {
+ val instant = LocalReducedMotion.current || LocalInspectionMode.current
+ val progress = remember { Animatable(if (instant) 1f else 0f) }
+ LaunchedEffect(instant) {
+  if (instant) progress.snapTo(1f)
+  else progress.animateTo(1f, enterSpec(false, MotionTokens.NavMs))
+ }
+ val slidePx = with(LocalDensity.current) { 10.dp.toPx() }
+ return graphicsLayer {
+  val p = progress.value
+  alpha = p
+  scaleX = 0.95f + 0.05f * p
+  scaleY = 0.95f + 0.05f * p
   translationY = (1f - p) * slidePx
  }
 }

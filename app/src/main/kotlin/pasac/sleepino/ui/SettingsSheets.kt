@@ -715,6 +715,7 @@ internal fun CaffeineCutoffSheet(
  onUpdate: ((Preferences) -> Preferences) -> Unit,
  onDismiss: () -> Unit
 ) {
+ val reduced = LocalReducedMotion.current
  AppModalBottomSheet(onDismissRequest = onDismiss) {
   Column(
    Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp),
@@ -731,27 +732,33 @@ internal fun CaffeineCutoffSheet(
     checked = p.caffeineCutoffEnabled,
     onChecked = { enabled -> onUpdate { it.copy(caffeineCutoffEnabled = enabled) } }
    )
-   Row(
-    Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp)
+   AnimatedVisibility(
+    visible = p.caffeineCutoffEnabled,
+    enter = sectionEnter(reduced),
+    exit = sectionExit(reduced)
    ) {
-    Text(stringResource(R.string.caffeine_hours_label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-    IconButton(
-     onClick = { onUpdate { it.copy(caffeineCutoffHours = (it.caffeineCutoffHours - 1).coerceAtLeast(4)) } },
-     enabled = p.caffeineCutoffHours > 4,
-     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-    ) { Icon(Icons.Rounded.Remove, null) }
-    AnimatedValueText(
-     number(p.caffeineCutoffHours, p, locale),
-     style = MaterialTheme.typography.titleLarge,
-     label = "caffeine-hours"
-    )
-    IconButton(
-     onClick = { onUpdate { it.copy(caffeineCutoffHours = (it.caffeineCutoffHours + 1).coerceAtMost(12)) } },
-     enabled = p.caffeineCutoffHours < 12,
-     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-    ) { Icon(Icons.Rounded.Add, null) }
+    Row(
+     Modifier.fillMaxWidth(),
+     verticalAlignment = Alignment.CenterVertically,
+     horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+     Text(stringResource(R.string.caffeine_hours_label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+     IconButton(
+      onClick = { onUpdate { it.copy(caffeineCutoffHours = (it.caffeineCutoffHours - 1).coerceAtLeast(4)) } },
+      enabled = p.caffeineCutoffHours > 4,
+      modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+     ) { Icon(Icons.Rounded.Remove, null) }
+     AnimatedValueText(
+      number(p.caffeineCutoffHours, p, locale),
+      style = MaterialTheme.typography.titleLarge,
+      label = "caffeine-hours"
+     )
+     IconButton(
+      onClick = { onUpdate { it.copy(caffeineCutoffHours = (it.caffeineCutoffHours + 1).coerceAtMost(12)) } },
+      enabled = p.caffeineCutoffHours < 12,
+      modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+     ) { Icon(Icons.Rounded.Add, null) }
+    }
    }
   }
  }
@@ -790,6 +797,7 @@ internal fun SkyPreviewDialog(
   Box(
    Modifier
     .fillMaxSize()
+    .overlayEntryMotion()
     .background(Brush.verticalGradient(listOf(top, mid, bottom)))
   ) {
    SkyIllustration(

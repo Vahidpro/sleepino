@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package pasac.sleepino.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -108,7 +109,11 @@ fun MorningCheckInSheet(
     onChange = { wakeMinutes = it }
    )
 
-   if (validDuration) {
+   AnimatedVisibility(
+    visible = validDuration,
+    enter = sectionEnter(reduced),
+    exit = sectionExit(reduced)
+   ) {
     Surface(
      shape = RoundedCornerShape(14.dp),
      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (LocalLiquidGlass.current) 0.25f else 0.45f)
@@ -152,6 +157,11 @@ fun MorningCheckInSheet(
        enterSpec(reduced, MotionTokens.FastMs),
        label = "quality-border-${level.score}"
       )
+      val iconTint by animateColorAsState(
+       if (isSelected) level.color else MaterialTheme.colorScheme.onSurfaceVariant,
+       enterSpec(reduced, MotionTokens.FastMs),
+       label = "quality-icon-${level.score}"
+      )
       val levelLabel = stringResource(level.labelRes)
       val interactions = remember { MutableInteractionSource() }
       Box(
@@ -178,7 +188,7 @@ fun MorningCheckInSheet(
        Icon(
         level.icon,
         contentDescription = null,
-        tint = if (isSelected) level.color else MaterialTheme.colorScheme.onSurfaceVariant,
+        tint = iconTint,
         modifier = Modifier.size(26.dp)
        )
       }

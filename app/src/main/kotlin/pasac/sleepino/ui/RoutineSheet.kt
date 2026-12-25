@@ -8,6 +8,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -106,10 +110,11 @@ fun BedtimeRoutineSheet(
       strokeWidth = 4.5.dp,
       modifier = Modifier.fillMaxSize()
      )
-     Text(
+     AnimatedValueText(
       number(doneCount, p, locale),
       style = MaterialTheme.typography.titleSmall,
-      color = MaterialTheme.colorScheme.onSurface
+      color = MaterialTheme.colorScheme.onSurface,
+      label = "routine-done-count"
      )
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -188,6 +193,16 @@ fun BedtimeRoutineSheet(
         enterSpec(reduced, MotionTokens.FastMs),
         label = "routine-row-alpha"
        )
+       val circleBg by animateColorAsState(
+        if (checked) FreeColor else Color.Transparent,
+        enterSpec(reduced, MotionTokens.FastMs),
+        label = "routine-circle-bg"
+       )
+       val circleBorder by animateColorAsState(
+        if (checked) FreeColor else MaterialTheme.colorScheme.outline,
+        enterSpec(reduced, MotionTokens.FastMs),
+        label = "routine-circle-border"
+       )
        val rowShape = RoundedCornerShape(16.dp)
        Row(
         Modifier
@@ -214,15 +229,19 @@ fun BedtimeRoutineSheet(
           .size(24.dp)
           .graphicsLayer { scaleX = checkScale; scaleY = checkScale }
           .clip(CircleShape)
-          .background(if (checked) FreeColor else Color.Transparent)
+          .background(circleBg)
           .border(
            width = 1.8.dp,
-           color = if (checked) FreeColor else MaterialTheme.colorScheme.outline,
+           color = circleBorder,
            shape = CircleShape
           ),
          contentAlignment = Alignment.Center
         ) {
-         if (checked) {
+         androidx.compose.animation.AnimatedVisibility(
+          visible = checked,
+          enter = if (reduced) androidx.compose.animation.EnterTransition.None else fadeIn(enterSpec(false, MotionTokens.FastMs)) + scaleIn(enterSpec(false, MotionTokens.FastMs), initialScale = 0.4f),
+          exit = if (reduced) androidx.compose.animation.ExitTransition.None else fadeOut(exitSpec(false, 120)) + scaleOut(exitSpec(false, 120), targetScale = 0.4f)
+         ) {
           Icon(Icons.Rounded.Check, null, tint = Color(0xFF0A241E), modifier = Modifier.size(16.dp))
          }
         }
@@ -251,9 +270,12 @@ internal fun RoutineEditorSheet(
  val p = config.prefs
  val locale = LocalConfiguration.current.locales[0]
  val resources = LocalResources.current
+ val reduced = LocalReducedMotion.current
+ val isInspection = LocalInspectionMode.current
  var items by remember(config.routine) { mutableStateOf(config.routine) }
  var leadMinutes by remember(config.prefs.routineLeadMinutes) { mutableIntStateOf(config.prefs.routineLeadMinutes.coerceIn(15, 180)) }
  var draftText by remember { mutableStateOf("") }
+ val sizeMod = if (reduced || isInspection) Modifier else Modifier.animateContentSize(enterSpec(false))
 
  Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
   Text(stringResource(R.string.manage_routine), style = glassSheetTitleStyle())
@@ -271,7 +293,7 @@ internal fun RoutineEditorSheet(
    }
   }
 
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  Column(modifier = sizeMod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
    items.forEachIndexed { index, item ->
     key(item.id) {
      val label = routineItemLabel(item, resources)
@@ -340,7 +362,11 @@ internal fun RoutineEditorSheet(
    R.string.routine_suggest_journal
   ).map { stringResource(it) }.filter { it.lowercase() !in existingLabels }
 
-  if (suggestions.isNotEmpty()) {
+  AnimatedVisibility(
+   visible = suggestions.isNotEmpty(),
+   enter = sectionEnter(reduced),
+   exit = sectionExit(reduced)
+  ) {
    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(stringResource(R.string.routine_suggestions), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -388,7 +414,11 @@ internal fun RoutineEditorSheet(
    }
   }
 
-  if (items.isEmpty()) {
+  AnimatedVisibility(
+   visible = items.isEmpty(),
+   enter = sectionEnter(reduced),
+   exit = sectionExit(reduced)
+  ) {
    TextButton(onClick = { items = defaultRoutineItems }) {
     Text(stringResource(R.string.routine_restore_defaults))
    }

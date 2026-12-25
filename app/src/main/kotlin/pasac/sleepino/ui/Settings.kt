@@ -570,14 +570,16 @@ internal fun SettingsSection(title: Int, content: @Composable ColumnScope.() -> 
 @Composable
 internal fun SettingsIconBadge(icon: ImageVector, tint: Color, modifier: Modifier = Modifier) {
  val dark = MaterialTheme.colorScheme.background.red < 0.3f
+ val reduced = LocalReducedMotion.current
+ val animatedTint by animateColorAsState(tint, enterSpec(reduced, MotionTokens.StandardMs), label = "settings-badge-tint")
  Box(
   modifier
    .size(36.dp)
    .clip(RoundedCornerShape(11.dp))
-   .background(tint.copy(alpha = if (dark) 0.18f else 0.13f)),
+   .background(animatedTint.copy(alpha = if (dark) 0.18f else 0.13f)),
   contentAlignment = Alignment.Center
  ) {
-  Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+  Icon(icon, contentDescription = null, tint = animatedTint, modifier = Modifier.size(20.dp))
  }
 }
 

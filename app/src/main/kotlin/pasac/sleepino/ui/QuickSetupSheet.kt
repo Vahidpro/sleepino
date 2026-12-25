@@ -192,7 +192,11 @@ internal fun QuickSetupEditor(
           Text(stringResource(t.titleRes), style = MaterialTheme.typography.titleSmall)
           Text(stringResource(t.descRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
          }
-         if (chosen) {
+         androidx.compose.animation.AnimatedVisibility(
+          visible = chosen,
+          enter = chipIconEnter(reduced),
+          exit = chipIconExit(reduced)
+         ) {
           Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
          }
         }
@@ -240,7 +244,11 @@ internal fun QuickSetupEditor(
    horizontalArrangement = Arrangement.spacedBy(10.dp),
    verticalAlignment = Alignment.CenterVertically
   ) {
-   if (step > 0) {
+   androidx.compose.animation.AnimatedVisibility(
+    visible = step > 0,
+    enter = pillEnter(reduced),
+    exit = pillExit(reduced)
+   ) {
     OutlinedButton(
      onClick = { step-- },
      shape = RoundedCornerShape(16.dp),
@@ -280,13 +288,13 @@ internal fun QuickSetupEditor(
      onClick = primaryAction,
      shape = CircleShape,
      modifier = Modifier.weight(1f).heightIn(min = GlassMetrics.ButtonHeight)
-    ) { Text(primaryLabel) }
+    ) { AnimatedValueText(primaryLabel, label = "quick-setup-cta-glass") }
    } else {
     Button(
      onClick = primaryAction,
      shape = RoundedCornerShape(16.dp),
      modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-    ) { Text(primaryLabel) }
+    ) { AnimatedValueText(primaryLabel, label = "quick-setup-cta-classic") }
    }
   }
  }
