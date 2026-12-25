@@ -77,7 +77,7 @@ class SettingsPresetsTest {
       current = current.copy(config = transform(current.config))
       state = current
      },
-     initialScrollIndex = 4
+     page = SettingsPage.APPEARANCE
     )
    }
   }
@@ -87,5 +87,25 @@ class SettingsPresetsTest {
   compose.runOnIdle { assertTrue(state.config.prefs.liquidGlass) }
   toggle.performClick().assertIsOff()
   compose.runOnIdle { assertFalse(state.config.prefs.liquidGlass) }
+ }
+
+ @Test fun settingsHubOpensAppearanceSubPage() {
+  val context = InstrumentationRegistry.getInstrumentation().targetContext
+  var opened: SettingsPage? = null
+  compose.setContent {
+   val current = previewState(Preferences())
+   SleepTheme(current.config.prefs) {
+    SettingsContent(
+     s = current,
+     onBack = {},
+     onEditor = {},
+     page = SettingsPage.HUB,
+     onOpenPage = { opened = it }
+    )
+   }
+  }
+
+  compose.onNodeWithText(context.getString(R.string.settings_appearance_row)).performClick()
+  compose.runOnIdle { assertTrue(opened == SettingsPage.APPEARANCE) }
  }
 }

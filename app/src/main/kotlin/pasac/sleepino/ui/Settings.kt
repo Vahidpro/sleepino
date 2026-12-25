@@ -2,24 +2,23 @@
 package pasac.sleepino.ui
 
 import android.Manifest
-import android.content.*
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import pasac.sleepino.wear.WatchConnectionDialog
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -28,7 +27,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -38,33 +36,30 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.collapse
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.expand
-import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import pasac.sleepino.R
-import pasac.sleepino.core.*
-import pasac.sleepino.platform.*
-import java.time.*
-import java.time.format.TextStyle as DayNameStyle
-import java.util.Locale
-import kotlin.math.absoluteValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import pasac.sleepino.BuildConfig
+import pasac.sleepino.R
+import pasac.sleepino.core.*
+import pasac.sleepino.platform.DeviceActivity
+import pasac.sleepino.platform.Notifications
+import pasac.sleepino.wear.WatchConnectionDialog
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import kotlin.math.absoluteValue
 
 @Composable
 fun PageHeader(title: Int, onBack: () -> Unit) {
@@ -83,14 +78,16 @@ fun PageHeader(title: Int, onBack: () -> Unit) {
  }
 }
 
-private enum class SettingsModal { REMINDERS, DND, APPS, TIMEZONE, LICENSES, WATCH }
+private enum class SettingsModal { REMINDERS, DND, APPS, TIMEZONE, LICENSES, WATCH, CAFFEINE, SKY_PREVIEW }
 
 @Composable
 fun SettingsScreen(
  s: DashboardState,
  vm: AppViewModel,
  onBack: () -> Unit,
- onEditor: (String) -> Unit
+ onEditor: (String) -> Unit,
+ page: SettingsPage = SettingsPage.HUB,
+ onOpenPage: (SettingsPage) -> Unit = {}
 ) {
  val context = LocalContext.current
  val p = s.config.prefs
@@ -124,16 +121,21 @@ fun SettingsScreen(
  }
 
  val backup by vm.pendingBackup.collectAsState()
- val notificationsAllowed by produceState<Boolean?>(null, context, checkPermission) {
-  value = withContext(Dispatchers.IO) { Notifications(context).allowed() }
+ val needPermChecks = page == SettingsPage.HUB || page == SettingsPage.PERMISSIONS
+ val notificationsAllowed by produceState<Boolean?>(null, context, checkPermission, needPermChecks) {
+  value = if (needPermChecks) withContext(Dispatchers.IO) { Notifications(context).allowed() } else null
  }
- val usageAllowed by produceState<Boolean?>(null, context, checkPermission) {
-  value = withContext(Dispatchers.IO) { DeviceActivity(context).hasAccess() }
+ val usageAllowed by produceState<Boolean?>(null, context, checkPermission, needPermChecks) {
+  value = if (needPermChecks) withContext(Dispatchers.IO) { DeviceActivity(context).hasAccess() } else null
  }
- val dndAllowed = remember(checkPermission, p.dnd) { vm.controller.dnd.allowed() }
- val exactAllowed = remember(checkPermission, p.preciseAlarms) { vm.controller.canBePrecise() }
- val holidayStatus by produceState<HolidayDataStatus?>(null, vm.holidays, p.region, s.now, p.zoneId, s.holidayRevision) {
-  value = if (p.region == HolidayRegion.IRAN) {
+ val dndAllowed = remember(checkPermission, p.dnd, needPermChecks) {
+  if (needPermChecks) vm.controller.dnd.allowed() else true
+ }
+ val exactAllowed = remember(checkPermission, p.preciseAlarms, needPermChecks) {
+  if (needPermChecks) vm.controller.canBePrecise() else true
+ }
+ val holidayStatus by produceState<HolidayDataStatus?>(null, vm.holidays, p.region, s.now, p.zoneId, s.holidayRevision, page) {
+  value = if (page == SettingsPage.TIME && p.region == HolidayRegion.IRAN) {
    withContext(Dispatchers.IO) { vm.holidays.getDataStatus(p.region, s.now.atZone(p.zone()).year) }
   } else null
  }
@@ -158,7 +160,9 @@ fun SettingsScreen(
   onImportHolidays = { holidayImport.launch(arrayOf("application/json", "text/plain")) },
   onConfirmRestore = vm::restore,
   onDismissRestore = { vm.pendingBackup.value = null },
-  onReset = vm::reset
+  onReset = vm::reset,
+  page = page,
+  onOpenPage = onOpenPage
  )
 }
 
@@ -184,7 +188,9 @@ internal fun SettingsContent(
  onConfirmRestore: () -> Unit = {},
  onDismissRestore: () -> Unit = {},
  onReset: () -> Unit = {},
- initialScrollIndex: Int = 0
+ initialScrollIndex: Int = 0,
+ page: SettingsPage = SettingsPage.HUB,
+ onOpenPage: (SettingsPage) -> Unit = {}
 ) {
  val context = LocalContext.current
  val p = s.config.prefs
@@ -192,305 +198,302 @@ internal fun SettingsContent(
  var activeModal by rememberSaveable { mutableStateOf<SettingsModal?>(null) }
  var reset by remember { mutableStateOf(false) }
  val glass = LocalLiquidGlass.current
+ val reduced = LocalReducedMotion.current
+ val isInspection = LocalInspectionMode.current
  val effectiveScrollIndex = if (glass && initialScrollIndex > 0) initialScrollIndex - 1 else initialScrollIndex
  val listState = rememberLazyListState(initialFirstVisibleItemIndex = effectiveScrollIndex)
+ var lastCovText by remember { mutableStateOf("") }
+ var prevGlass by remember { mutableStateOf(glass) }
+ var glassJustEnabled by remember { mutableStateOf(false) }
+ if (glass != prevGlass) {
+  glassJustEnabled = glass && !prevGlass
+  prevGlass = glass
+ }
+ val headerEntryProgress = remember { Animatable(1f) }
+ LaunchedEffect(glass) {
+  if (glass && glassJustEnabled && !reduced && !isInspection) {
+   headerEntryProgress.snapTo(0f)
+   headerEntryProgress.animateTo(1f, enterSpec(false, MotionTokens.NavMs))
+  } else {
+   headerEntryProgress.snapTo(1f)
+  }
+ }
 
  fun prefs(f: (Preferences) -> Preferences) { onUpdate { it.copy(prefs = f(it.prefs)) } }
+
+ if (p.region == HolidayRegion.IRAN && holidayStatus != null) {
+  val from = holidayStatus.validFrom
+  val to = holidayStatus.validTo
+  lastCovText = if (from != null && to != null && holidayStatus.reliable) {
+   stringResource(R.string.holiday_coverage, dateText(from, p, locale, true) + " – " + dateText(to, p, locale, true))
+  } else stringResource(R.string.no_coverage)
+ }
+
+ val titleRes = when (page) {
+  SettingsPage.HUB -> R.string.settings
+  SettingsPage.APPEARANCE -> R.string.settings_appearance_row
+  SettingsPage.TIME -> R.string.settings_time_row
+  SettingsPage.PERMISSIONS -> R.string.permissions_and_reliability
+  SettingsPage.DATA -> R.string.data_and_about
+ }
 
  val today = remember(s.now, p.zoneId) { s.now.atZone(p.zone()).toLocalDate() }
  val upcomingOverrides = remember(s.config.overrides, today) {
   s.config.overrides.count { runCatching { LocalDate.parse(it.date) >= today }.getOrDefault(false) }
  }
+ val missingPermissionsCount =
+  (if (p.notifications && notificationsAllowed == false) 1 else 0) +
+   (if (p.dnd && !dndAllowed) 1 else 0) +
+   (if (Build.VERSION.SDK_INT >= 31 && p.preciseAlarms && !exactAllowed) 1 else 0)
 
- val settingsList: @Composable (PaddingValues) -> Unit = { padding ->
-  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-   LazyColumn(
-    Modifier.fillMaxSize().widthIn(max = 800.dp),
-    state = listState,
-    contentPadding = padding,
-    verticalArrangement = Arrangement.spacedBy(18.dp)
-   ) {
-    if (!glass) {
-     item(key = "header", contentType = "header") {
-      PageHeader(R.string.settings, onBack)
+ SettingsScaffold(
+  titleRes = titleRes,
+  onBack = onBack,
+  listState = listState,
+  headerEntryProgress = headerEntryProgress.value
+ ) {
+  when (page) {
+   SettingsPage.HUB -> {
+    item(key = "attention", contentType = "banner") {
+     AnimatedVisibility(
+      visible = missingPermissionsCount > 0,
+      enter = sectionEnter(reduced),
+      exit = sectionExit(reduced)
+     ) {
+      InlineWarningBanner(
+       text = stringResource(R.string.settings_attention_banner_title),
+       actionLabel = stringResource(R.string.settings_attention_banner_action),
+       onAction = { onOpenPage(SettingsPage.PERMISSIONS) }
+      )
      }
     }
 
-  // Group 1: Schedule
-  item(key = "schedule", contentType = "group") {
-   SettingsSection(R.string.schedule) {
-    SettingsLink(
-     title = R.string.sleep_schedule,
-     subtitle = sleepScheduleSummary(s.config, p, locale, context),
-     icon = Icons.Rounded.Bedtime
-    ) { onEditor("sleep") }
-    RowDivider()
-    SettingsLink(
-     title = R.string.work_schedule,
-     subtitle = activityScheduleSummary(s.config.work, p, locale, context),
-     icon = Icons.Rounded.WorkOutline
-    ) { onEditor("work") }
-    RowDivider()
-    SettingsLink(
-     title = R.string.exercise_schedule,
-     subtitle = activityScheduleSummary(s.config.exercise, p, locale, context),
-     icon = Icons.Rounded.FitnessCenter
-    ) { onEditor("exercise") }
-    RowDivider()
-    SettingsLink(
-     title = R.string.overrides,
-     subtitle = if (upcomingOverrides > 0) stringResource(R.string.upcoming_count, number(upcomingOverrides, p, locale))
-     else stringResource(R.string.override_subtitle_empty),
-     icon = Icons.Rounded.EventBusy
-    ) { onEditor("overrides") }
-   }
-  }
-
-  // Group 2: Reminders & Bedtime Focus
-  item(key = "reminders", contentType = "group") {
-   SettingsSection(R.string.reminders_and_focus) {
-    val reminderSubtitle = when {
-     p.notifications && notificationsAllowed == false -> stringResource(R.string.notifications_blocked)
-     !p.notifications -> stringResource(R.string.off)
-     else -> remindersSummary(s.config, p, locale, context)
-    }
-    val reminderColor = if (p.notifications && notificationsAllowed == false) WarningAmber
-    else MaterialTheme.colorScheme.onSurfaceVariant
-
-    SplitSwitchRow(
-     title = R.string.bedtime_reminders,
-     subtitle = reminderSubtitle,
-     subtitleColor = reminderColor,
-     checked = p.notifications,
-     onClick = { activeModal = SettingsModal.REMINDERS },
-     onCheckedChange = { prefs { p0 -> p0.copy(notifications = it) } }
-    )
-    RowDivider()
-
-    val dndSubtitle = when {
-     !p.dnd -> stringResource(R.string.off)
-     !dndAllowed -> stringResource(R.string.needs_access)
-     else -> stringResource(
-      R.string.dnd_summary,
-      offsetLabel(p.dndStartOffset, p, locale, context),
-      minutesText(p.dndEndMinutes, p, locale)
-     )
-    }
-    val dndColor = if (p.dnd && !dndAllowed) WarningAmber else MaterialTheme.colorScheme.onSurfaceVariant
-
-    SplitSwitchRow(
-     title = R.string.dnd,
-     subtitle = dndSubtitle,
-     subtitleColor = dndColor,
-     checked = p.dnd,
-     onClick = { activeModal = SettingsModal.DND },
-     onCheckedChange = { enabled ->
-      if (enabled) onEnableDndRule()
-      prefs { it.copy(dnd = enabled) }
+    // Group 1: Schedule & Routine (Quick Setup + 5 direct 1-tap editors)
+    item(key = "schedule", contentType = "group") {
+     SettingsSection(R.string.schedule) {
+      SettingsLink(
+       title = R.string.quick_setup,
+       subtitle = stringResource(R.string.quick_setup_subtitle),
+       icon = Icons.Rounded.AutoFixHigh,
+       iconTint = MaterialTheme.colorScheme.primary
+      ) { onEditor("quick_setup") }
+      RowDivider()
+      SettingsLink(
+       title = R.string.sleep_schedule,
+       subtitle = sleepScheduleSummary(s.config, p, locale, context),
+       icon = Icons.Rounded.Bedtime,
+       iconTint = SleepColor
+      ) { onEditor("sleep") }
+      RowDivider()
+      SettingsLink(
+       title = R.string.work_schedule,
+       subtitle = activityScheduleSummary(s.config.work, p, locale, context),
+       icon = Icons.Rounded.WorkOutline,
+       iconTint = WorkColor
+      ) { onEditor("work") }
+      RowDivider()
+      SettingsLink(
+       title = R.string.exercise_schedule,
+       subtitle = activityScheduleSummary(s.config.exercise, p, locale, context),
+       icon = Icons.Rounded.FitnessCenter,
+       iconTint = ExerciseColor
+      ) { onEditor("exercise") }
+      RowDivider()
+      SettingsLink(
+       title = R.string.thinking_schedule,
+       subtitle = activityScheduleSummary(s.config.thinking, p, locale, context),
+       icon = Icons.Rounded.SelfImprovement,
+       iconTint = ThinkingColor
+      ) { onEditor("thinking") }
+      RowDivider()
+      SettingsLink(
+       title = R.string.overrides,
+       subtitle = if (upcomingOverrides > 0) stringResource(R.string.upcoming_count, number(upcomingOverrides, p, locale))
+       else stringResource(R.string.override_subtitle_empty),
+       icon = Icons.Rounded.EventBusy,
+       iconTint = LateColor
+      ) { onEditor("overrides") }
+      RowDivider()
+      SettingsLink(
+       title = R.string.bedtime_routine,
+       subtitle = stringResource(
+        R.string.routine_items_summary,
+        number(s.config.routine.size, p, locale),
+        number(p.routineLeadMinutes, p, locale)
+       ),
+       icon = Icons.Rounded.Checklist,
+       iconTint = FreeColor
+      ) { onEditor("routine") }
      }
-    )
-    RowDivider()
+    }
 
-    val appsCount = p.distractionPackages.size
-    SettingsLink(
-     title = R.string.late_night_app_reminders,
-     subtitle = if (appsCount == 0) stringResource(R.string.off)
-     else pluralStringResource(R.plurals.apps_selected, appsCount, number(appsCount, p, locale))
-    ) { activeModal = SettingsModal.APPS }
-   }
-  }
+    // Group 2: Reminders & Focus (4 rows)
+    item(key = "reminders", contentType = "group") {
+     SettingsSection(R.string.reminders_and_focus) {
+      val reminderSubtitle = when {
+       p.notifications && notificationsAllowed == false -> stringResource(R.string.notifications_blocked)
+       !p.notifications -> stringResource(R.string.off)
+       else -> remindersSummary(s.config, p, locale, context)
+      }
+      val reminderColor = if (p.notifications && notificationsAllowed == false) WarningAmber
+      else MaterialTheme.colorScheme.onSurfaceVariant
 
-  // Group 3: Time & Calendar
-  item(key = "time", contentType = "group") {
-   SettingsSection(R.string.time_and_calendar) {
-    SwitchRow(
-     title = R.string.count_work_remaining,
-     checked = p.countWorkRemaining,
-     onChecked = { v -> prefs { it.copy(countWorkRemaining = v) } },
-     description = R.string.count_work_remaining_explanation
-    )
-    RowDivider()
-    ChoiceRow(
-     title = R.string.week_start,
-     value = p.weekStart,
-     choices = (1..7).map { it to DayOfWeek.of(it).getDisplayName(DayNameStyle.FULL, locale) }
-    ) { v -> prefs { it.copy(weekStart = v) } }
-    RowDivider()
-    ChoiceRow(
-     title = R.string.holiday_region,
-     value = p.region,
-     choices = listOf(
-      HolidayRegion.IRAN to stringResource(R.string.iran),
-      HolidayRegion.US to stringResource(R.string.united_states),
-      HolidayRegion.NONE to stringResource(R.string.no_holidays)
-     )
-    ) { v -> prefs { it.copy(region = v) } }
-    if (p.region == HolidayRegion.IRAN) {
-     holidayStatus?.let { coverage ->
-      val from = coverage.validFrom
-      val to = coverage.validTo
-      val covText = if (from != null && to != null && coverage.reliable) {
-       stringResource(R.string.holiday_coverage, dateText(from, p, locale, true) + " – " + dateText(to, p, locale, true))
-      } else stringResource(R.string.no_coverage)
-      Row(
-       Modifier.fillMaxWidth().padding(vertical = 4.dp),
-       verticalAlignment = Alignment.CenterVertically,
-       horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-       Text(covText, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-       TextButton(onClick = onImportHolidays) {
-        Text(stringResource(R.string.update_holiday_file))
+      SplitSwitchRow(
+       title = R.string.bedtime_reminders,
+       subtitle = reminderSubtitle,
+       subtitleColor = reminderColor,
+       checked = p.notifications,
+       icon = Icons.Rounded.NotificationsActive,
+       iconTint = MaterialTheme.colorScheme.primary,
+       onClick = { activeModal = SettingsModal.REMINDERS },
+       onCheckedChange = { prefs { p0 -> p0.copy(notifications = it) } }
+      )
+      RowDivider()
+
+      val dndSubtitle = when {
+       !p.dnd -> stringResource(R.string.off)
+       !dndAllowed -> stringResource(R.string.needs_access)
+       else -> stringResource(
+        R.string.dnd_summary,
+        offsetLabel(p.dndStartOffset, p, locale, context),
+        minutesText(p.dndEndMinutes, p, locale)
+       )
+      }
+      val dndColor = if (p.dnd && !dndAllowed) WarningAmber else MaterialTheme.colorScheme.onSurfaceVariant
+
+      SplitSwitchRow(
+       title = R.string.dnd,
+       subtitle = dndSubtitle,
+       subtitleColor = dndColor,
+       checked = p.dnd,
+       icon = Icons.Rounded.DoNotDisturbOn,
+       iconTint = SleepColor,
+       onClick = { activeModal = SettingsModal.DND },
+       onCheckedChange = { enabled ->
+        if (enabled) onEnableDndRule()
+        prefs { it.copy(dnd = enabled) }
        }
-      }
+      )
+      RowDivider()
+
+      val appsCount = p.distractionPackages.size
+      SettingsLink(
+       title = R.string.late_night_app_reminders,
+       subtitle = if (appsCount == 0) stringResource(R.string.off)
+       else pluralStringResource(R.plurals.apps_selected, appsCount, number(appsCount, p, locale)),
+       icon = Icons.Rounded.AppBlocking,
+       iconTint = WorkColor
+      ) { activeModal = SettingsModal.APPS }
+      RowDivider()
+
+      SplitSwitchRow(
+       title = R.string.caffeine_cutoff,
+       subtitle = if (!p.caffeineCutoffEnabled) stringResource(R.string.caffeine_off)
+       else stringResource(R.string.caffeine_hours_before, number(p.caffeineCutoffHours, p, locale)),
+       subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
+       checked = p.caffeineCutoffEnabled,
+       icon = Icons.Rounded.LocalCafe,
+       iconTint = WarningAmber,
+       onClick = { activeModal = SettingsModal.CAFFEINE },
+       onCheckedChange = { enabled -> prefs { it.copy(caffeineCutoffEnabled = enabled) } }
+      )
      }
     }
-    RowDivider()
-    SettingsLink(
-     title = R.string.timezone,
-     subtitle = timezoneSummary(p, s.now, locale)
-    ) { activeModal = SettingsModal.TIMEZONE }
-   }
-  }
 
-  // Group 4: Appearance & Language
-  item(key = "appearance", contentType = "group") {
-   SettingsSection(R.string.appearance) {
-    Text(stringResource(R.string.theme), style = MaterialTheme.typography.bodyLarge)
-    ThemeSegmentedRow(p.theme) { selected -> prefs { it.copy(theme = selected) } }
-    RowDivider()
-    SwitchRow(
-     title = R.string.liquid_glass,
-     checked = p.liquidGlass,
-     onChecked = { v -> prefs { it.copy(liquidGlass = v) } },
-     description = R.string.liquid_glass_explanation
-    )
-    RowDivider()
-    if (Build.VERSION.SDK_INT >= 31) {
-     SwitchRow(R.string.dynamic_colors, p.dynamicColor, { v -> prefs { it.copy(dynamicColor = v) } })
-    }
-    ThemePresets(p.accent.takeUnless { p.dynamicColor && Build.VERSION.SDK_INT >= 31 }) { selected ->
-     prefs { it.copy(accent = selected.id, dynamicColor = false) }
-    }
-    RowDivider()
-    ChoiceRow(
-     title = R.string.language,
-     value = p.language,
-     choices = listOf(
-      "system" to stringResource(R.string.system),
-      "en" to stringResource(R.string.english),
-      "fa" to stringResource(R.string.persian)
-     )
-    ) { v -> prefs { it.copy(language = v, jalali = if (v == "fa") true else it.jalali) } }
-    RowDivider()
-    SwitchRow(R.string.date_format, p.jalali, { v -> prefs { it.copy(jalali = v) } })
-    RowDivider()
-    SwitchRow(R.string.clock_24, p.clock24, { v -> prefs { it.copy(clock24 = v) } })
-    RowDivider()
-    SwitchRow(R.string.reduce_motion, p.reduceMotion, { v -> prefs { it.copy(reduceMotion = v) } })
-   }
-  }
-
-  // Group 5: Home Screen
-  item(key = "home_screen", contentType = "group") {
-   HomeScreenDisplaySection(p = p, onPrefs = ::prefs)
-  }
-
-  item(key = "watch", contentType = "group") {
-   SettingsSection(R.string.watch_settings) {
-    SettingsLink(R.string.watch_connection, subtitle = stringResource(R.string.watch_connection_subtitle)) {
-     activeModal = SettingsModal.WATCH
-    }
-   }
-  }
-
-  // Group 5: Permissions & Reliability
-  item(key = "permissions", contentType = "group") {
-   SettingsSection(R.string.permissions_and_reliability) {
-    SettingsLink(
-     title = R.string.notifications,
-     subtitle = permissionLabel(notificationsAllowed == true),
-     subtitleColor = if (notificationsAllowed == false) WarningAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-     onClick = onRequestNotifications
-    )
-    RowDivider()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-     SwitchRow(
-      title = R.string.exact_alarms,
-      checked = p.preciseAlarms,
-      onChecked = { v -> prefs { it.copy(preciseAlarms = v) } },
-      description = R.string.exact_explanation
-     )
-     if (Build.VERSION.SDK_INT >= 31 && p.preciseAlarms && !exactAllowed) {
-      TextButton(
-       onClick = { onOpenIntent(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri())) },
-       contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-      ) {
-       Text(stringResource(R.string.needs_system_permission), color = WarningAmber)
-      }
+    // Group 3: Personalize (3 rows)
+    item(key = "personalize", contentType = "group") {
+     SettingsSection(R.string.settings_personalize) {
+      SettingsLink(
+       title = R.string.settings_appearance_row,
+       subtitle = appearanceSummary(p, context),
+       icon = Icons.Rounded.Palette,
+       iconTint = SleepColor
+      ) { onOpenPage(SettingsPage.APPEARANCE) }
+      RowDivider()
+      SettingsLink(
+       title = R.string.settings_time_row,
+       subtitle = timeSummary(p, context),
+       icon = Icons.Rounded.Schedule,
+       iconTint = WorkColor
+      ) { onOpenPage(SettingsPage.TIME) }
+      RowDivider()
+      SettingsLink(
+       title = R.string.watch_connection,
+       subtitle = stringResource(R.string.watch_connection_subtitle),
+       icon = Icons.Rounded.Watch,
+       iconTint = FreeColor
+      ) { activeModal = SettingsModal.WATCH }
      }
     }
-    RowDivider()
-    SettingsLink(
-     title = R.string.usage_access,
-     subtitle = permissionLabel(usageAllowed == true)
-    ) { onOpenIntent(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-    RowDivider()
-    SettingsLink(
-     title = R.string.dnd_access,
-     subtitle = permissionLabel(dndAllowed)
-    ) { onOpenIntent(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
-    RowDivider()
-    SettingsLink(
-     title = R.string.battery,
-     subtitle = stringResource(R.string.battery_subtitle)
-    ) { onOpenIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }
-   }
-  }
 
-  // Group 6: Data & About
-  item(key = "data", contentType = "group") {
-   SettingsSection(R.string.data_and_about) {
-    SettingsLink(R.string.export_backup) {
-     onExportBackup("sleepino-backup-${LocalDate.now()}.json")
+    // Group 4: System & Data (2 rows)
+    item(key = "system_data", contentType = "group") {
+     SettingsSection(R.string.settings_system_and_data) {
+      val permSubtitle = if (missingPermissionsCount > 0) {
+       stringResource(R.string.settings_permissions_attention, number(missingPermissionsCount, p, locale))
+      } else {
+       stringResource(R.string.settings_permissions_all_good)
+      }
+      val permTint = if (missingPermissionsCount > 0) WarningAmber else FreeColor
+      SettingsLink(
+       title = R.string.permissions_and_reliability,
+       subtitle = permSubtitle,
+       subtitleColor = permTint,
+       icon = Icons.Rounded.VerifiedUser,
+       iconTint = permTint
+      ) { onOpenPage(SettingsPage.PERMISSIONS) }
+      RowDivider()
+      val version = number(BuildConfig.VERSION_NAME, p, locale)
+      SettingsLink(
+       title = R.string.data_and_about,
+       subtitle = "${stringResource(R.string.app_name)} · $version",
+       icon = Icons.Rounded.Storage,
+       iconTint = MaterialTheme.colorScheme.onSurfaceVariant
+      ) { onOpenPage(SettingsPage.DATA) }
+     }
+     Spacer(Modifier.height(20.dp))
     }
-    RowDivider()
-    SettingsLink(R.string.import_backup) {
-     onImportBackup()
-    }
-    RowDivider()
-    Row(
-     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-      .clickable(role = Role.Button) { reset = true }
-      .padding(vertical = 12.dp),
-     verticalAlignment = Alignment.CenterVertically
-    ) {
-     Text(stringResource(R.string.reset), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
-    }
-    RowDivider()
-    val version = number(pasac.sleepino.BuildConfig.VERSION_NAME, p, locale)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-     Text("${stringResource(R.string.app_name)} · $version", style = MaterialTheme.typography.titleSmall)
-     Text(stringResource(R.string.privacy_short), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    SettingsLink(R.string.open_source_licenses) { activeModal = SettingsModal.LICENSES }
    }
-   Spacer(Modifier.height(24.dp))
-  }
-   }
-  }
- }
 
- if (glass) {
-  val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-  val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-  LiquidGlassScrollScreen(
-   scrollTick = { listState.firstVisibleItemIndex * 100_000 + listState.firstVisibleItemScrollOffset },
-   header = { LiquidGlassFloatingHeader(R.string.settings, onBack, Modifier.align(Alignment.TopCenter)) }
-  ) {
-   settingsList(PaddingValues(start = 20.dp, end = 20.dp, top = statusTop + 68.dp, bottom = navBottom + 24.dp))
+   SettingsPage.APPEARANCE -> appearanceSubScreenItems(
+    s = s,
+    p = p,
+    locale = locale,
+    onPrefs = ::prefs,
+    onOpenSkyPreview = { activeModal = SettingsModal.SKY_PREVIEW }
+   )
+
+   SettingsPage.TIME -> timeSubScreenItems(
+    s = s,
+    p = p,
+    locale = locale,
+    holidayStatus = holidayStatus,
+    lastCovText = lastCovText,
+    onPrefs = ::prefs,
+    onImportHolidays = onImportHolidays,
+    onOpenTimezone = { activeModal = SettingsModal.TIMEZONE }
+   )
+
+   SettingsPage.PERMISSIONS -> permissionsSubScreenItems(
+    p = p,
+    notificationsAllowed = notificationsAllowed,
+    usageAllowed = usageAllowed,
+    dndAllowed = dndAllowed,
+    exactAllowed = exactAllowed,
+    onPrefs = ::prefs,
+    onRequestNotifications = onRequestNotifications,
+    onOpenIntent = onOpenIntent
+   )
+
+   SettingsPage.DATA -> dataSubScreenItems(
+    p = p,
+    locale = locale,
+    onExportBackup = onExportBackup,
+    onImportBackup = onImportBackup,
+    onRequestReset = { reset = true },
+    onOpenLicenses = { activeModal = SettingsModal.LICENSES }
+   )
   }
- } else {
-  settingsList(PaddingValues(horizontal = 20.dp, vertical = 10.dp))
  }
 
  when (activeModal) {
@@ -529,6 +532,16 @@ internal fun SettingsContent(
   )
   SettingsModal.LICENSES -> LicensesSheet(onDismiss = { activeModal = null })
   SettingsModal.WATCH -> WatchConnectionDialog(onDismiss = { activeModal = null })
+  SettingsModal.CAFFEINE -> CaffeineCutoffSheet(
+   p = p,
+   locale = locale,
+   onUpdate = { f -> prefs(f) },
+   onDismiss = { activeModal = null }
+  )
+  SettingsModal.SKY_PREVIEW -> SkyPreviewDialog(
+   now = s.now,
+   onDismiss = { activeModal = null }
+  )
   null -> {}
  }
 
@@ -541,7 +554,7 @@ internal fun SettingsContent(
 }
 
 @Composable
-private fun SettingsSection(title: Int, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsSection(title: Int, content: @Composable ColumnScope.() -> Unit) {
  val glass = LocalLiquidGlass.current
  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
   Text(
@@ -555,23 +568,26 @@ private fun SettingsSection(title: Int, content: @Composable ColumnScope.() -> U
 }
 
 @Composable
-internal fun HomeScreenDisplaySection(p: Preferences, onPrefs: ((Preferences) -> Preferences) -> Unit) {
- SettingsSection(R.string.home_screen) {
-  SwitchRow(R.string.show_year, p.showYear, { v -> onPrefs { it.copy(showYear = v) } })
-  RowDivider()
-  SwitchRow(R.string.show_bedtime, p.showBedtime, { v -> onPrefs { it.copy(showBedtime = v) } })
-  RowDivider()
-  SwitchRow(R.string.show_day_type, p.showDayType, { v -> onPrefs { it.copy(showDayType = v) } })
+internal fun SettingsIconBadge(icon: ImageVector, tint: Color, modifier: Modifier = Modifier) {
+ val dark = MaterialTheme.colorScheme.background.red < 0.3f
+ Box(
+  modifier
+   .size(36.dp)
+   .clip(RoundedCornerShape(11.dp))
+   .background(tint.copy(alpha = if (dark) 0.18f else 0.13f)),
+  contentAlignment = Alignment.Center
+ ) {
+  Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
  }
 }
 
 @Composable
-private fun RowDivider() {
+internal fun RowDivider() {
  AppDivider()
 }
 
 @Composable
-private fun permissionLabel(allowed: Boolean): String =
+internal fun permissionLabel(allowed: Boolean): String =
  stringResource(if (allowed) R.string.allowed else R.string.needs_access)
 
 @Composable
@@ -580,20 +596,33 @@ private fun SplitSwitchRow(
  subtitle: String,
  subtitleColor: Color,
  checked: Boolean,
+ icon: ImageVector? = null,
+ iconTint: Color = MaterialTheme.colorScheme.primary,
  onClick: () -> Unit,
  onCheckedChange: (Boolean) -> Unit
 ) {
  val label = stringResource(title)
+ val reduced = LocalReducedMotion.current
+ val animatedSubtitleColor by animateColorAsState(subtitleColor, enterSpec(reduced), label = "split-switch-color")
+ val interactions = remember { MutableInteractionSource() }
  Row(
   Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
   verticalAlignment = Alignment.CenterVertically
  ) {
-  Column(
-   Modifier.weight(1f).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
-   verticalArrangement = Arrangement.spacedBy(2.dp)
+  Row(
+   Modifier.weight(1f).tactilePress(interactions)
+    .clickable(interactionSource = interactions, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
+    .padding(vertical = 8.dp),
+   verticalAlignment = Alignment.CenterVertically
   ) {
-   Text(label, style = MaterialTheme.typography.bodyLarge)
-   Text(subtitle, style = MaterialTheme.typography.bodySmall, color = subtitleColor)
+   if (icon != null) {
+    SettingsIconBadge(icon, iconTint)
+    Spacer(Modifier.width(12.dp))
+   }
+   Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    SettingValue(subtitle, color = animatedSubtitleColor)
+   }
   }
   Spacer(Modifier.width(12.dp))
   AppSwitch(
@@ -617,6 +646,43 @@ internal fun ThemeSegmentedRow(theme: ThemeMode, onSelect: (ThemeMode) -> Unit) 
   selectedIndex = options.indexOfFirst { it.first == theme }.coerceAtLeast(0),
   onSelect = { onSelect(options[it].first) }
  )
+}
+
+private fun appearanceSummary(p: Preferences, context: Context): String {
+ val themeName = context.getString(
+  when (p.theme) {
+   ThemeMode.SYSTEM -> R.string.system
+   ThemeMode.LIGHT -> R.string.light
+   ThemeMode.DARK -> R.string.dark
+   ThemeMode.AMOLED -> R.string.amoled
+  }
+ )
+ val parts = buildList {
+  add(themeName)
+  if (p.liquidGlass) add(context.getString(R.string.liquid_glass))
+  if (p.dynamicColor && Build.VERSION.SDK_INT >= 31) {
+   add(context.getString(R.string.dynamic_colors))
+  } else {
+   AccentPreset.entries.firstOrNull { it.id == p.accent }?.let { add(context.getString(it.label)) }
+  }
+ }
+ return parts.joinToString(" · ")
+}
+
+private fun timeSummary(p: Preferences, context: Context): String {
+ val lang = context.getString(
+  when (p.language) {
+   "fa" -> R.string.persian
+   "en" -> R.string.english
+   else -> R.string.system
+  }
+ )
+ val parts = listOf(
+  lang,
+  if (p.clock24) "24h" else "12h",
+  if (p.jalali) context.getString(R.string.date_format) else "Gregorian"
+ )
+ return parts.joinToString(" · ")
 }
 
 internal fun sleepScheduleSummary(config: Configuration, p: Preferences, locale: Locale, context: Context): String {
@@ -672,7 +738,7 @@ internal fun activityScheduleSummary(rules: List<DayRule>, p: Preferences, local
  return context.getString(R.string.days_per_week, number(active.size, p, locale))
 }
 
-private fun offsetLabel(offsetMinutes: Int, p: Preferences, locale: Locale, context: Context): String = when {
+internal fun offsetLabel(offsetMinutes: Int, p: Preferences, locale: Locale, context: Context): String = when {
  offsetMinutes == 0 -> context.getString(R.string.at_bedtime)
  offsetMinutes == -60 -> context.getString(R.string.hour_before)
  offsetMinutes < 0 -> context.getString(R.string.min_before, number(offsetMinutes.absoluteValue, p, locale))
@@ -690,578 +756,12 @@ private fun remindersSummary(config: Configuration, p: Preferences, locale: Loca
 }
 
 @Composable
-private fun timezoneSummary(p: Preferences, now: Instant, locale: Locale): String {
+internal fun timezoneSummary(p: Preferences, now: Instant, locale: Locale): String {
  if (p.zoneId == "system") return stringResource(R.string.timezone_auto)
  val zone = runCatching { ZoneId.of(p.zoneId) }.getOrNull() ?: return p.zoneId
  val offset = zone.rules.getOffset(now)
  val offsetStr = if (offset.totalSeconds == 0) "UTC+00:00" else "UTC${offset.id}"
  return "${p.zoneId} (${number(offsetStr, p, locale)})"
-}
-
-@Composable
-private fun RemindersSheet(
- config: Configuration,
- notificationsAllowed: Boolean,
- usageAllowed: Boolean,
- onRequestNotifications: () -> Unit,
- onRequestUsageAccess: () -> Unit,
- onPickSound: () -> Unit,
- onUpdate: ((Configuration) -> Configuration) -> Unit,
- onDismiss: () -> Unit
-) {
- val context = LocalContext.current
- val p = config.prefs
- val locale = LocalConfiguration.current.locales[0]
- val presetOffsets = listOf(-60, -30, -15, -10, 0)
- val customStages = config.reminders.filter { it.offsetMinutes !in presetOffsets || it.text.isNotBlank() }
-
- var showCustomBuilder by remember { mutableStateOf(false) }
- var customBefore by remember { mutableStateOf(true) }
- var customMinutes by remember { mutableIntStateOf(20) }
- var customText by remember { mutableStateOf("") }
-
- AppModalBottomSheet(
-  onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
- ) {
-  Column(
-   Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()
-    .padding(horizontal = 22.dp).padding(bottom = 30.dp),
-   verticalArrangement = Arrangement.spacedBy(16.dp)
-  ) {
-   Text(stringResource(R.string.bedtime_reminders), style = glassSheetTitleStyle())
-
-   if (!notificationsAllowed) {
-    InlineWarningBanner(
-     text = stringResource(R.string.notifications_blocked),
-     actionLabel = stringResource(R.string.notification_access),
-     onAction = onRequestNotifications
-    )
-   }
-
-   Panel(Modifier.fillMaxWidth()) {
-    Text(stringResource(R.string.when_to_remind), style = MaterialTheme.typography.titleMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-     for (offset in presetOffsets) {
-      val selected = if (offset == 0) {
-       config.reminders.any { it.enabled && it.offsetMinutes == 0 && it.text.isBlank() } || p.minimumScheduledReminder
-      } else {
-       config.reminders.any { it.enabled && it.offsetMinutes == offset && it.text.isBlank() }
-      }
-      AppFilterChip(
-       selected = selected,
-       onClick = {
-        onUpdate { cfg ->
-         val withoutPreset = cfg.reminders.filterNot { it.offsetMinutes == offset && it.text.isBlank() }
-         val nextReminders = if (selected) {
-          withoutPreset
-         } else if (withoutPreset.size < 20) {
-          val id = (1..1000).first { cand -> withoutPreset.none { it.id == cand } }
-          withoutPreset + ReminderStage(id, offset, "", true)
-         } else withoutPreset
-         val nextPrefs = if (offset == 0) cfg.prefs.copy(minimumScheduledReminder = !selected) else cfg.prefs
-         cfg.copy(prefs = nextPrefs, reminders = nextReminders)
-        }
-       },
-       label = { Text(offsetLabel(offset, p, locale, context)) }
-      )
-     }
-    }
-
-    for (stage in customStages) key(stage.id) {
-     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      Column(Modifier.weight(1f)) {
-       Text(offsetLabel(stage.offsetMinutes, p, locale, context), style = MaterialTheme.typography.bodyMedium)
-       if (stage.text.isNotBlank()) Text(stage.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
-      IconButton(onClick = {
-       onUpdate { cfg -> cfg.copy(reminders = cfg.reminders.filterNot { it.id == stage.id }) }
-      }) {
-       AppIcon(Icons.Rounded.DeleteOutline, R.string.delete)
-      }
-     }
-    }
-
-    if (showCustomBuilder) {
-     val glass = LocalLiquidGlass.current
-     val customContent: @Composable ColumnScope.() -> Unit = {
-      AppSegmentedRow(
-       labels = listOf(R.string.before, R.string.after),
-       selectedIndex = if (customBefore) 0 else 1,
-       onSelect = { customBefore = (it == 0) },
-       showCheckIcon = true
-      )
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-       IconButton(
-        onClick = { customMinutes = (customMinutes - 5).coerceAtLeast(5) },
-        enabled = customMinutes > 5
-       ) { AppIcon(Icons.Rounded.Remove, null) }
-       Text(
-        stringResource(R.string.n_min, number(customMinutes, p, locale)),
-        Modifier.weight(1f),
-        style = MaterialTheme.typography.titleMedium,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-       )
-       IconButton(
-        onClick = { customMinutes = (customMinutes + 5).coerceAtMost(720) },
-        enabled = customMinutes < 720
-       ) { AppIcon(Icons.Rounded.Add, null) }
-      }
-      OutlinedTextField(
-       value = customText,
-       onValueChange = { if (it.length <= 500) customText = it },
-       label = { Text(stringResource(R.string.custom_text)) },
-       singleLine = true,
-       shape = RoundedCornerShape(14.dp),
-       modifier = Modifier.fillMaxWidth()
-      )
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-       TextButton(onClick = { showCustomBuilder = false }) { Text(stringResource(R.string.cancel)) }
-       val onAddCustom = {
-        val signedOffset = if (customBefore) -customMinutes else customMinutes
-        onUpdate { cfg ->
-         val id = (1..1000).first { cand -> cfg.reminders.none { it.id == cand } }
-         cfg.copy(reminders = cfg.reminders + ReminderStage(id, signedOffset, customText.trim(), true))
-        }
-        customText = ""
-        showCustomBuilder = false
-       }
-       if (glass) {
-        LiquidGlassTonalButton(enabled = config.reminders.size < 20, onClick = onAddCustom) {
-         Text(stringResource(R.string.add))
-        }
-       } else {
-        FilledTonalButton(enabled = config.reminders.size < 20, onClick = onAddCustom) {
-         Text(stringResource(R.string.add))
-        }
-       }
-      }
-     }
-     if (glass) {
-      LiquidGlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), tone = GlassTone.INSET, cornerRadiusHint = 20.dp) {
-       Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = customContent)
-      }
-     } else {
-      Column(
-       Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-        .padding(12.dp),
-       verticalArrangement = Arrangement.spacedBy(10.dp),
-       content = customContent
-      )
-     }
-    } else if (config.reminders.size < 20) {
-     TextButton(onClick = { showCustomBuilder = true }) {
-      Text(stringResource(R.string.add_custom_reminder))
-     }
-    }
-   }
-
-   Panel(Modifier.fillMaxWidth()) {
-    val repeatEnabled = p.maxRepeats > 0
-    SwitchRow(
-     title = R.string.repeat_if_awake,
-     checked = repeatEnabled,
-     onChecked = { on -> onUpdate { it.copy(prefs = it.prefs.copy(maxRepeats = if (on) 4 else 0)) } }
-    )
-    if (repeatEnabled) {
-     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      for (min in listOf(10, 15, 30)) {
-       AppFilterChip(
-        selected = p.repeatMinutes == min,
-        onClick = { onUpdate { it.copy(prefs = it.prefs.copy(repeatMinutes = min)) } },
-        label = { Text(stringResource(R.string.every_n_min, number(min, p, locale))) }
-       )
-      }
-     }
-     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      for (limit in listOf(2, 4, 6)) {
-       AppFilterChip(
-        selected = p.maxRepeats == limit,
-        onClick = { onUpdate { it.copy(prefs = it.prefs.copy(maxRepeats = limit)) } },
-        label = { Text(stringResource(R.string.times_limit, number(limit, p, locale))) }
-       )
-      }
-     }
-    }
-   }
-
-   Panel(Modifier.fillMaxWidth()) {
-    Text(stringResource(R.string.snooze), style = MaterialTheme.typography.titleMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-     for (min in listOf(5, 10, 15, 30)) {
-      AppFilterChip(
-       selected = p.snoozeMinutes == min,
-       onClick = { onUpdate { it.copy(prefs = it.prefs.copy(snoozeMinutes = min)) } },
-       label = { Text(stringResource(R.string.n_min, number(min, p, locale))) }
-      )
-     }
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-     for (limit in listOf(1, 3, 5)) {
-      AppFilterChip(
-       selected = p.maxSnoozes == limit,
-       onClick = { onUpdate { it.copy(prefs = it.prefs.copy(maxSnoozes = limit)) } },
-       label = { Text(stringResource(R.string.times_limit, number(limit, p, locale))) }
-      )
-     }
-    }
-   }
-
-   Panel(Modifier.fillMaxWidth()) {
-    SwitchRow(
-     title = R.string.skip_if_idle,
-     checked = p.smartReminders,
-     onChecked = { on -> onUpdate { it.copy(prefs = it.prefs.copy(smartReminders = on)) } },
-     description = R.string.smart_explanation
-    )
-    if (p.smartReminders && !usageAllowed) {
-     InlineWarningBanner(
-      text = stringResource(R.string.usage_access),
-      actionLabel = stringResource(R.string.grant_usage_access),
-      onAction = onRequestUsageAccess
-     )
-    }
-    if (p.smartReminders) {
-     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      for (min in listOf(10, 20, 30, 45)) {
-       AppFilterChip(
-        selected = p.inactivityMinutes == min,
-        onClick = { onUpdate { it.copy(prefs = it.prefs.copy(inactivityMinutes = min)) } },
-        label = { Text(stringResource(R.string.n_min, number(min, p, locale))) }
-       )
-      }
-     }
-    }
-   }
-
-   Panel(Modifier.fillMaxWidth()) {
-    Text(stringResource(R.string.alert_sound_vibration), style = MaterialTheme.typography.titleMedium)
-    val alertMode = when {
-     !p.silent -> 0
-     p.vibration -> 1
-     else -> 2
-    }
-    val modeLabels = listOf(R.string.sound_and_vibrate, R.string.vibrate_only, R.string.silent_mode)
-    AppSegmentedRow(
-     labels = modeLabels,
-     selectedIndex = alertMode,
-     onSelect = { idx ->
-      onUpdate {
-       it.copy(
-        prefs = when (idx) {
-         0 -> it.prefs.copy(silent = false, vibration = true)
-         1 -> it.prefs.copy(silent = true, vibration = true)
-         else -> it.prefs.copy(silent = true, vibration = false)
-        }
-       )
-      }
-     }
-    )
-    val soundEnabled = !p.silent
-    Row(
-     Modifier.fillMaxWidth().alpha(if (soundEnabled) 1f else 0.45f),
-     verticalAlignment = Alignment.CenterVertically
-    ) {
-     Column(
-      Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-       .clickable(enabled = soundEnabled, onClick = onPickSound)
-       .padding(vertical = 8.dp)
-     ) {
-      Text(stringResource(R.string.sound), style = MaterialTheme.typography.bodyLarge)
-      Text(
-       stringResource(if (p.soundUri == "default") R.string.sound_default else R.string.sound_custom),
-       style = MaterialTheme.typography.bodySmall,
-       color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-     }
-     if (p.soundUri != "default") {
-      IconButton(
-       enabled = soundEnabled,
-       onClick = { onUpdate { it.copy(prefs = it.prefs.copy(soundUri = "default")) } },
-       modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-      ) {
-       AppIcon(Icons.Rounded.RestartAlt, R.string.reset_sound)
-      }
-     }
-    }
-   }
-  }
- }
-}
-
-@Composable
-private fun DndSheet(
- p: Preferences,
- locale: Locale,
- dndAllowed: Boolean,
- onRequestDndAccess: () -> Unit,
- onUpdate: ((Preferences) -> Preferences) -> Unit,
- onDismiss: () -> Unit
-) {
- val context = LocalContext.current
- AppModalBottomSheet(
-  onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
- ) {
-  Column(
-   Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-    .padding(horizontal = 22.dp).padding(bottom = 30.dp),
-   verticalArrangement = Arrangement.spacedBy(16.dp)
-  ) {
-   Text(stringResource(R.string.dnd), style = glassSheetTitleStyle())
-   Text(stringResource(R.string.dnd_explanation), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-   if (!dndAllowed) {
-    InlineWarningBanner(
-     text = stringResource(R.string.dnd_access),
-     actionLabel = stringResource(R.string.grant_dnd_access),
-     onAction = onRequestDndAccess
-    )
-   }
-
-   Panel(Modifier.fillMaxWidth()) {
-    Text(stringResource(R.string.dnd_starts), style = MaterialTheme.typography.titleMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-     for (offset in listOf(-30, -15, 0)) {
-      AppFilterChip(
-       selected = p.dndStartOffset == offset,
-       onClick = { onUpdate { it.copy(dndStartOffset = offset) } },
-       label = { Text(offsetLabel(offset, p, locale, context)) }
-      )
-     }
-    }
-    TimeButton(R.string.dnd_ends, p.dndEndMinutes, p) { v -> onUpdate { it.copy(dndEndMinutes = v) } }
-    SwitchRow(R.string.dnd_snooze, p.dndFollowsSnooze, { v -> onUpdate { it.copy(dndFollowsSnooze = v) } })
-   }
-  }
- }
-}
-
-@Composable
-private fun AppPickerSheet(
- p: Preferences,
- locale: Locale,
- usageAllowed: Boolean,
- onRequestUsageAccess: () -> Unit,
- onOpenDigitalWellbeing: () -> Unit,
- onChange: (Set<String>) -> Unit,
- onDismiss: () -> Unit
-) {
- val context = LocalContext.current
- var query by remember { mutableStateOf("") }
- val apps by produceState<List<Pair<String, String>>?>(null, context) {
-  value = withContext(Dispatchers.IO) {
-   val manager = context.packageManager
-   manager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-    .asSequence()
-    .filter { it.activityInfo.packageName != context.packageName }
-    .map { it.activityInfo.packageName to it.loadLabel(manager).toString() }
-    .distinctBy { it.first }
-    .sortedBy { it.second.lowercase(locale) }
-    .toList()
-  }
- }
- val hasDigitalWellbeing = remember(context) {
-  Intent("android.settings.WELLBEING_SETTINGS").resolveActivity(context.packageManager) != null
- }
- val filtered = remember(apps, query, p.distractionPackages) {
-  val list = apps.orEmpty()
-  val q = query.trim().lowercase(locale)
-  val matching = if (q.isEmpty()) list else list.filter { it.second.lowercase(locale).contains(q) || it.first.lowercase(locale).contains(q) }
-  matching.sortedByDescending { it.first in p.distractionPackages }
- }
-
- AppModalBottomSheet(
-  onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
- ) {
-  Column(
-   Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding()
-    .padding(horizontal = 22.dp).padding(bottom = 20.dp),
-   verticalArrangement = Arrangement.spacedBy(12.dp)
-  ) {
-   Text(stringResource(R.string.late_night_app_reminders), style = glassSheetTitleStyle())
-   Text(stringResource(R.string.distraction_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-   if (!usageAllowed) {
-    InlineWarningBanner(
-     text = stringResource(R.string.usage_access),
-     actionLabel = stringResource(R.string.grant_usage_access),
-     onAction = onRequestUsageAccess
-    )
-   }
-
-   OutlinedTextField(
-    value = query,
-    onValueChange = { query = it },
-    label = { Text(stringResource(R.string.search_apps)) },
-    leadingIcon = { AppIcon(Icons.Rounded.Search, null) },
-    trailingIcon = {
-     if (query.isNotEmpty()) {
-      IconButton(onClick = { query = "" }) { AppIcon(Icons.Rounded.Close, R.string.close) }
-     }
-    },
-    singleLine = true,
-    shape = RoundedCornerShape(16.dp),
-    modifier = Modifier.fillMaxWidth()
-   )
-
-   Box(Modifier.weight(1f).fillMaxWidth()) {
-    when {
-     apps == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-     filtered.isEmpty() -> Text(stringResource(R.string.no_apps), Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
-     else -> LazyColumn(Modifier.fillMaxSize()) {
-      items(filtered, key = { it.first }, contentType = { "app" }) { (pkg, label) ->
-       val checked = pkg in p.distractionPackages
-       Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-         .toggleable(value = checked, role = Role.Checkbox) { selected ->
-          onChange(if (selected) p.distractionPackages + pkg else p.distractionPackages - pkg)
-         }.padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-       ) {
-        Checkbox(checked, onCheckedChange = null)
-        Spacer(Modifier.width(12.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-       }
-      }
-     }
-    }
-   }
-
-   if (hasDigitalWellbeing) {
-    TextButton(onClick = onOpenDigitalWellbeing) {
-     Text(stringResource(R.string.digital_wellbeing))
-    }
-   }
-  }
- }
-}
-
-@Composable
-private fun TimezonePickerSheet(
- p: Preferences,
- now: Instant,
- onSelect: (String) -> Unit,
- onDismiss: () -> Unit
-) {
- val locale = LocalConfiguration.current.locales[0]
- var query by remember { mutableStateOf("") }
- val zones = remember(now) {
-  ZoneId.getAvailableZoneIds()
-   .sorted()
-   .map { id ->
-    val offset = ZoneId.of(id).rules.getOffset(now)
-    val offsetLabel = if (offset.totalSeconds == 0) "UTC+00:00" else "UTC${offset.id}"
-    id to offsetLabel
-   }
- }
- val filtered = remember(zones, query) {
-  val q = query.trim().lowercase(locale)
-  if (q.isEmpty()) zones else zones.filter { it.first.lowercase(locale).contains(q) || it.second.lowercase(locale).contains(q) }
- }
-
- AppModalBottomSheet(
-  onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
- ) {
-  Column(
-   Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding()
-    .padding(horizontal = 22.dp).padding(bottom = 20.dp),
-   verticalArrangement = Arrangement.spacedBy(12.dp)
-  ) {
-   Text(stringResource(R.string.timezone), style = glassSheetTitleStyle())
-   SwitchRow(
-    title = R.string.follow_device_timezone,
-    checked = p.zoneId == "system",
-    onChecked = { follow -> if (follow) onSelect("system") }
-   )
-   OutlinedTextField(
-    value = query,
-    onValueChange = { query = it },
-    label = { Text(stringResource(R.string.search_timezone)) },
-    leadingIcon = { AppIcon(Icons.Rounded.Search, null) },
-    trailingIcon = {
-     if (query.isNotEmpty()) {
-      IconButton(onClick = { query = "" }) { AppIcon(Icons.Rounded.Close, R.string.close) }
-     }
-    },
-    singleLine = true,
-    shape = RoundedCornerShape(16.dp),
-    modifier = Modifier.fillMaxWidth()
-   )
-   LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-    items(filtered, key = { it.first }, contentType = { "zone" }) { (id, offset) ->
-     val chosen = p.zoneId == id
-     Row(
-      Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-       .clickable { onSelect(id) }.padding(horizontal = 8.dp, vertical = 6.dp),
-      verticalAlignment = Alignment.CenterVertically
-     ) {
-      Column(Modifier.weight(1f)) {
-       Text(id, style = MaterialTheme.typography.bodyLarge)
-       Text(number(offset, p, locale), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
-      if (chosen) AppIcon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
-     }
-    }
-   }
-  }
- }
-}
-
-@Composable
-private fun LicensesSheet(onDismiss: () -> Unit) {
- val context = LocalContext.current
- val licenseTexts by produceState<List<Pair<String, String>>?>(null, context) {
-  value = withContext(Dispatchers.IO) {
-   listOf("Estedad-OFL.txt", "events-license.txt", "qamari-license.txt", "jalaali-license.txt").mapNotNull { file ->
-    runCatching {
-     file to context.assets.open("licenses/$file").bufferedReader().use { it.readText() }
-    }.getOrNull()
-   }
-  }
- }
- AppModalBottomSheet(
-  onDismissRequest = onDismiss,
-  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
- ) {
-  Column(
-   Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-    .padding(horizontal = 22.dp).padding(bottom = 30.dp),
-   verticalArrangement = Arrangement.spacedBy(14.dp)
-  ) {
-   Text(stringResource(R.string.open_source_licenses), style = glassSheetTitleStyle())
-   Text(stringResource(R.string.privacy_body), style = MaterialTheme.typography.bodySmall)
-   licenseTexts?.forEach { (name, body) ->
-    AppDivider()
-    Text(name, style = MaterialTheme.typography.titleSmall)
-    Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-   }
-  }
- }
-}
-
-@Composable
-private fun InlineWarningBanner(text: String, actionLabel: String, onAction: () -> Unit) {
- val glass = LocalLiquidGlass.current
- Surface(
-  shape = RoundedCornerShape(if (glass) 20.dp else 16.dp),
-  color = WarningAmber.copy(alpha = 0.16f),
-  border = if (glass) BorderStroke(1.dp, WarningAmber.copy(alpha = 0.42f)) else null,
-  modifier = Modifier.fillMaxWidth()
- ) {
-  Row(
-   Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-   verticalAlignment = Alignment.CenterVertically,
-   horizontalArrangement = Arrangement.spacedBy(10.dp)
-  ) {
-   AppIcon(Icons.Rounded.WarningAmber, null, tint = WarningAmber)
-   Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-   TextButton(onClick = onAction) { Text(actionLabel) }
-  }
- }
 }
 
 internal enum class AccentPreset(val id: String, val swatch: Long, val label: Int) {
@@ -1278,24 +778,34 @@ internal enum class AccentPreset(val id: String, val swatch: Long, val label: In
 @Composable
 internal fun ThemePresets(accent: String?, onSelect: (AccentPreset) -> Unit) {
  val glass = LocalLiquidGlass.current
+ val reduced = LocalReducedMotion.current
  val selected = AccentPreset.entries.firstOrNull { it.id == accent }
+ var lastSelected by remember { mutableStateOf<AccentPreset?>(null) }
+ if (selected != null) lastSelected = selected
+
  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
   Text(stringResource(R.string.theme_presets), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-  if (selected != null) {
-   Text(
-    stringResource(selected.label),
-    style = MaterialTheme.typography.bodySmall,
-    color = MaterialTheme.colorScheme.onSurfaceVariant
-   )
+  AnimatedVisibility(selected != null, enter = pillEnter(reduced), exit = pillExit(reduced)) {
+   lastSelected?.let { preset ->
+    AnimatedValueText(
+     stringResource(preset.label),
+     style = MaterialTheme.typography.bodySmall,
+     color = MaterialTheme.colorScheme.onSurfaceVariant,
+     label = "preset-name"
+    )
+   }
   }
  }
  FlowRow(Modifier.fillMaxWidth().selectableGroup(), maxItemsInEachRow = 4) {
   for (preset in AccentPreset.entries) {
    val name = stringResource(preset.label)
    val chosen = selected == preset
+   val swatchInt = remember { MutableInteractionSource() }
+   val checkEnter = if (reduced) EnterTransition.None else fadeIn(enterSpec(false, MotionTokens.FastMs)) + scaleIn(enterSpec(false, MotionTokens.FastMs), initialScale = 0.45f)
+   val checkExit = if (reduced) ExitTransition.None else fadeOut(exitSpec(false, 120)) + scaleOut(exitSpec(false, 120), targetScale = 0.45f)
    Box(
-    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-     .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(preset) })
+    Modifier.weight(1f).heightIn(min = 48.dp).tactilePress(swatchInt, 0.90f).clip(RoundedCornerShape(12.dp))
+     .selectable(selected = chosen, interactionSource = swatchInt, indication = LocalIndication.current, role = Role.RadioButton, onClick = { onSelect(preset) })
      .semantics { contentDescription = name },
     contentAlignment = Alignment.Center
    ) {
@@ -1303,6 +813,8 @@ internal fun ThemePresets(accent: String?, onSelect: (AccentPreset) -> Unit) {
      val swatchColor = Color(preset.swatch)
      val theme = LocalLiquidGlassTheme.current
      val ringColor = if (theme.dark) Color.White else Color(0xFF1B2130)
+     val borderWidth by animateDpAsState(if (chosen) 2.dp else 1.dp, enterSpec(reduced, MotionTokens.FastMs), label = "swatch-border-w")
+     val borderColor by animateColorAsState(if (chosen) ringColor else Color.White.copy(alpha = 0.65f), enterSpec(reduced, MotionTokens.FastMs), label = "swatch-border-c")
      Box(
       Modifier
        .size(GlassMetrics.SwatchSize)
@@ -1317,18 +829,18 @@ internal fun ThemePresets(accent: String?, onSelect: (AccentPreset) -> Unit) {
          )
         )
        }
-       .border(
-        width = if (chosen) 2.dp else 1.dp,
-        color = if (chosen) ringColor else Color.White.copy(alpha = 0.65f),
-        shape = CircleShape
-       ),
+       .border(width = borderWidth, color = borderColor, shape = CircleShape),
       contentAlignment = Alignment.Center
      ) {
-      if (chosen) AppIcon(Icons.Rounded.Check, null, Color(0xFF1B2130), Modifier.size(17.dp))
+      androidx.compose.animation.AnimatedVisibility(visible = chosen, enter = checkEnter, exit = checkExit) {
+       AppIcon(Icons.Rounded.Check, null, Color(0xFF1B2130), Modifier.size(17.dp))
+      }
      }
     } else {
      Box(Modifier.size(32.dp).background(Color(preset.swatch), CircleShape), contentAlignment = Alignment.Center) {
-      if (chosen) AppIcon(Icons.Rounded.Check, null, Color(0xFF1B2130), Modifier.size(18.dp))
+      androidx.compose.animation.AnimatedVisibility(visible = chosen, enter = checkEnter, exit = checkExit) {
+       AppIcon(Icons.Rounded.Check, null, Color(0xFF1B2130), Modifier.size(18.dp))
+      }
      }
     }
    }
@@ -1366,7 +878,9 @@ private fun SettingValue(
     text,
     modifier = if (text == value) Modifier else Modifier.clearAndSetSemantics {},
     style = style,
-    color = color
+    color = color,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis
    )
   }
  }
@@ -1379,23 +893,28 @@ fun SettingsLink(
  expanded: Boolean? = null,
  icon: ImageVector? = null,
  subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+ iconTint: Color = MaterialTheme.colorScheme.primary,
  onClick: () -> Unit
 ) {
+ val reduced = LocalReducedMotion.current
+ val animatedSubtitleColor by animateColorAsState(subtitleColor, enterSpec(reduced), label = "settings-link-color")
+ val interactions = remember { MutableInteractionSource() }
  Row(
-  Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+  Modifier.fillMaxWidth().tactilePress(interactions).clip(RoundedCornerShape(12.dp))
    .settingExpandAction(expanded, onClick)
-   .clickable(role = Role.Button, onClick = onClick)
-   .padding(vertical = 10.dp),
+   .clickable(interactionSource = interactions, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
+   .padding(vertical = 9.dp),
   verticalAlignment = Alignment.CenterVertically
  ) {
   if (icon != null) {
-   AppIcon(icon, null, tint = MaterialTheme.colorScheme.primary)
+   SettingsIconBadge(icon, iconTint)
    Spacer(Modifier.width(12.dp))
   }
-  Column(Modifier.weight(1f)) {
-   Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
-   SettingValue(subtitle, color = subtitleColor)
+  Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+   Text(stringResource(title), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+   SettingValue(subtitle, color = animatedSubtitleColor)
   }
+  Spacer(Modifier.width(6.dp))
   if (expanded == null) AppIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
   else SettingChevron(expanded)
  }
@@ -1440,15 +959,4 @@ fun <T> ChoiceRow(title: Int, value: T, choices: List<Pair<T, String>>, modifier
    }
   }
  }
-}
-
-@Composable
-fun ConfirmDialog(title: Int, body: Int, confirm: () -> Unit, dismiss: () -> Unit) {
- AppAlertDialog(
-  onDismissRequest = dismiss,
-  title = { Text(stringResource(title)) },
-  text = { Text(stringResource(body)) },
-  confirmButton = { TextButton(onClick = confirm) { Text(stringResource(R.string.done)) } },
-  dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } }
- )
 }

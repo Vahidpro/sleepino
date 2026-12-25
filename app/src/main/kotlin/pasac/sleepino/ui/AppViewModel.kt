@@ -19,7 +19,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.withLock
 
-data class DashboardState(val config: Configuration, val now: Instant, val occurrence: SleepOccurrence?, val confirmed: Boolean, val nextWork: Span?, val today: TimeBudget, val week: TimeBudget, val days: List<Pair<LocalDate,TimeBudget>>, val history: List<BedtimeEntity>, val activeSession: ActiveSession?, val holidayRevision: Int = 0, val holidays: HolidayProvider? = null)
+data class DashboardState(val config: Configuration, val now: Instant, val occurrence: SleepOccurrence?, val confirmed: Boolean, val nextWork: Span?, val today: TimeBudget, val week: TimeBudget, val days: List<Pair<LocalDate,TimeBudget>>, val history: List<BedtimeEntity>, val activeSession: ActiveSession?, val holidayRevision: Int = 0, val holidays: HolidayProvider? = null, val routines: List<RoutineEntity> = emptyList(), val dismissedMorningKey: String? = null, val thoughts: List<ThoughtNote> = emptyList())
 @HiltViewModel class AppViewModel @Inject constructor(
  val store: ConfigurationStore, private val historyDao: HistoryDao, val holidays: HolidayRepository,
  val controller: ReminderController, private val backup: BackupManager, val clock: Clock,
@@ -27,15 +27,43 @@ data class DashboardState(val config: Configuration, val now: Instant, val occur
 ): ViewModel() {
  private val dataMutex=kotlinx.coroutines.sync.Mutex()
  private val refresh = MutableStateFlow(0)
+ private val dismissedMorning = MutableStateFlow<String?>(null)
  val message = MutableSharedFlow<Int>(extraBufferCapacity=8)
  private val deletions = Channel<BedtimeEntity>(Channel.UNLIMITED)
  val deletedRecords = deletions.receiveAsFlow()
  val pendingBackup = MutableStateFlow<Backup?>(null)
 
+ private data class CombinedInputs(
+  val config: Configuration,
+  val history: List<BedtimeEntity>,
+  val session: ActiveSession?,
+  val revision: Int,
+  val routines: List<RoutineEntity>,
+  val dismissedMorningKey: String?,
+  val thoughts: List<ThoughtNote>
+ )
+
  @OptIn(ExperimentalCoroutinesApi::class)
  val state: StateFlow<DashboardState?> = combine(
-  store.configuration,historyDao.history(),store.activeSession,refresh
- ) { config, history, session, revision ->
+  combine(store.configuration, historyDao.history(), store.activeSession, refresh) { config, history, session, revision ->
+   listOf<Any?>(config, history, session, revision)
+  },
+  historyDao.routines(),
+  dismissedMorning,
+  store.thoughts
+ ) { base, routines, dismissedKey, thoughts ->
+  @Suppress("UNCHECKED_CAST")
+  CombinedInputs(
+   config = base[0] as Configuration,
+   history = base[1] as List<BedtimeEntity>,
+   session = base[2] as ActiveSession?,
+   revision = base[3] as Int,
+   routines = routines,
+   dismissedMorningKey = dismissedKey,
+   thoughts = thoughts
+  )
+ }.flatMapLatest { input ->
+  val (config, history, session, revision, routines, dismissedKey, thoughts) = input
   flow {
    val zone = config.prefs.zone()
    var budgetDate: LocalDate? = null
@@ -56,7 +84,7 @@ data class DashboardState(val config: Configuration, val now: Instant, val occur
     val occurrence = TimeEngine.activeSleep(config,now)
     val active = session?.takeIf { it.key == occurrence?.key && it.scheduled == occurrence.start.toEpochMilli() }
     emit(DashboardState(config,now,occurrence,history.any { it.key == occurrence?.key },TimeEngine.activeOrNextWork(config,now,holidays),
-     today.at(now),week.at(now),days,history,active,revision,holidays))
+     today.at(now),week.at(now),days,history,active,revision,holidays,routines,dismissedKey,thoughts))
     val clockNow = clock.millis()
     val displayNow = now.toEpochMilli()
     val nextMinute = displayNow - displayNow.mod(60_000L) + 60_000L
@@ -66,7 +94,7 @@ data class DashboardState(val config: Configuration, val now: Instant, val occur
     delay(minOf(minuteDelay,snoozeDelay ?: minuteDelay))
    }
   }
- }.flatMapLatest { it }.flowOn(Dispatchers.Default).stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),null)
+ }.flowOn(Dispatchers.Default).stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),null)
 
  init {
   viewModelScope.launch(Dispatchers.IO) {
@@ -81,9 +109,17 @@ data class DashboardState(val config: Configuration, val now: Instant, val occur
  fun update(transform: (Configuration) -> Configuration) = action { store.update(transform) }
  fun confirm(onRecorded: (String) -> Unit = {}) = action { controller.confirm()?.let { withContext(Dispatchers.Main) { onRecorded(it) } } }
  fun undo(key: String) = action { controller.undo(key) }
- fun recordManual(date: LocalDate, minutes: Int, replace: Boolean, onDone: (ManualResult) -> Unit) =
+ fun recordManual(
+  date: LocalDate,
+  minutes: Int,
+  replace: Boolean,
+  wakeConfirmed: Long? = null,
+  quality: Int? = null,
+  clearWake: Boolean = false,
+  onDone: (ManualResult) -> Unit
+ ) =
   action(onError = { onDone(ManualResult.Failed) }) {
-   val result = controller.recordManual(date, minutes, replace)
+   val result = controller.recordManual(date, minutes, replace, wakeConfirmed, quality, clearWake)
    withContext(Dispatchers.Main) { onDone(result) }
    when (result) {
     ManualResult.Saved -> message.emit(R.string.log_saved)
@@ -95,6 +131,28 @@ data class DashboardState(val config: Configuration, val now: Instant, val occur
  fun restoreRecord(record: BedtimeEntity) = action { controller.restoreRecord(record) }
  fun snooze(minutes: Int) = action { if(!controller.snooze(minutes)) message.emit(pasac.sleepino.R.string.snooze_limit) }
  fun cancelSnooze(key: String) = action { controller.cancelSnooze(key) }
+ fun toggleRoutine(ownerDate: LocalDate, itemId: String, done: Boolean) = action {
+  if (done) historyDao.complete(RoutineEntity(ownerDate.toString(), itemId, clock.millis()))
+  else historyDao.uncomplete(ownerDate.toString(), itemId)
+ }
+ fun recordWakeCheckIn(key: String, wakeConfirmedMillis: Long, quality: Int?, onDone: () -> Unit = {}) = action {
+  if (controller.recordWakeCheckIn(key, wakeConfirmedMillis, quality)) {
+   withContext(Dispatchers.Main) { onDone() }
+   message.emit(R.string.morning_checkin_saved)
+  }
+ }
+ fun dismissMorningCheckIn(key: String) { dismissedMorning.value = key }
+ fun addThought(text: String, durationMinutes: Int) = action {
+  val trimmed = text.trim()
+  if (trimmed.isEmpty()) return@action
+  val current = store.allThoughts()
+  val note = ThoughtNote("thought_${clock.millis()}", clock.millis(), trimmed.take(1800), durationMinutes.coerceIn(1, 240))
+  store.setThoughts(listOf(note) + current)
+  message.emit(R.string.thinking_note_saved)
+ }
+ fun deleteThought(id: String) = action {
+  store.setThoughts(store.allThoughts().filterNot { it.id == id })
+ }
  fun resume() = action { refresh.update { it + 1 }; controller.reconcile() }
  fun export(uri: Uri) = action { context.contentResolver.openOutputStream(uri,"wt")!!.bufferedWriter().use { it.write(backup.export()) }; message.emit(pasac.sleepino.R.string.success) }
  fun readBackup(uri: Uri) = action { pendingBackup.value = backup.validate(readBounded(uri,10_000_000)) }

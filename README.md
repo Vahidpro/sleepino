@@ -39,7 +39,7 @@ Its visual direction is calm, spacious, and dashboard-first: a full-screen celes
 ### 🌙 Celestial Bedtime Dashboard
 - **Dynamic Sky Countdown**: Full-bleed animated sky canvas spanning nine phases—**Dawn**, **Morning**, **Day**, **Golden Hour**, **Twilight**, **Night**, **Wind-Down**, **Overdue**, and **Resting**—with smooth color transitions.
 - **Dark Eclipse Overdue Experience**: When bedtime passes, the overdue state shifts into a soothing dark obsidian-midnight sky featuring a breathing lunar eclipse, an orbiting bedtime clock trail, falling sandman stardust motes, and rising `Z` sleep cues to nudge you to bed without harsh glare.
-- **Fluid Hand-Crafted Motion**: Animated sun rays, gliding morning birds, twinkling stars, shooting stars, drifting layered clouds, and breathing halos—with full **Reduce motion** support.
+- **Fluid Hand-Crafted Motion**: Animated sun rays, gliding morning birds, twinkling stars, shooting stars, drifting layered clouds, and breathing halos that smoothly crossfade across all nine sky phases—paired with coordinated transitions across screens, sheets, dialogs, charts, Liquid Glass surfaces, and the Wear OS companion, all with full **Reduce motion** support.
 - **Sleep & Snooze Controls**: **I’m going to sleep** and **Snooze** buttons appear 30 minutes before bedtime and remain reachable while overdue, alongside cancellable snooze and one-tap confirmation with icon-only undo.
 - **Intuitive Navigation**: Swipe horizontally (or tap the corner bar-chart icon) to open weekly Reports & Statistics, and tap the corner gear icon to open Settings.
 
@@ -140,6 +140,6 @@ Responsive startup, swipes, and settings controls are product requirements. The 
 
 The JVM time engine has automated tests for overlapping reservations, overnight work, sleep ownership, holidays/overrides, every week start, remaining budgets, 23/25-hour days, DST gaps/overlaps, date conversion, validity limits, and reminder transitions. Android compilation and lint should be run with the commands above. Device/emulator permission, OEM notification, DND, widget, and accessibility checks are listed in [the device checklist](docs/DEVICE_TESTING.md); no device certification is implied by source-level checks.
 
-See [visual design and motion](docs/DESIGN.md), [architecture](docs/ARCHITECTURE.md), [platform behavior](docs/PLATFORM.md), [privacy](PRIVACY.md), and [third-party acknowledgments](NOTICE.md).
+See [visual design](docs/DESIGN.md), [motion and transitions](docs/MOTION.md), [architecture](docs/ARCHITECTURE.md), [platform behavior](docs/PLATFORM.md), [privacy](PRIVACY.md), and [third-party acknowledgments](NOTICE.md).
 
 The application source is private and has no open-source license grant. Third-party files retain their individual licenses.

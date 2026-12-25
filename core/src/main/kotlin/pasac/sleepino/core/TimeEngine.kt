@@ -80,8 +80,18 @@ object TimeEngine {
  }
  fun rawActivity(config: Configuration, date: LocalDate, kind: Kind): List<Span> {
   val override = config.overrides.firstOrNull { it.date == date.toString() }
-  val rule = (if (kind == Kind.WORK) config.work else config.exercise).firstOrNull { it.day == date.dayOfWeek.value }
-  val explicit = if (kind == Kind.WORK) override?.work else override?.exercise
+  val rule = when (kind) {
+   Kind.WORK -> config.work
+   Kind.EXERCISE -> config.exercise
+   Kind.THINKING -> config.thinking
+   Kind.SLEEP -> emptyList()
+  }.firstOrNull { it.day == date.dayOfWeek.value }
+  val explicit = when (kind) {
+   Kind.WORK -> override?.work
+   Kind.EXERCISE -> override?.exercise
+   Kind.THINKING -> override?.thinking
+   Kind.SLEEP -> null
+  }
   val slots = explicit ?: rule?.slots.orEmpty()
   val occupied = slots.map { span(date, it, config.prefs.zone(), kind) }
   return if (explicit != null) occupied else subtract(occupied, rule?.breaks.orEmpty().map { span(date, it, config.prefs.zone(), kind) })
@@ -91,8 +101,13 @@ object TimeEngine {
   val override = config.overrides.firstOrNull { it.date == date.toString() }
   return buildList {
    (-2L..0L).mapNotNull { sleep(config, date.plusDays(it)) }.forEach { clip(Span(it.start, it.end, Kind.SLEEP), a, b)?.let(::add) }
-   for (kind in listOf(Kind.WORK, Kind.EXERCISE)) {
-    val explicit = if (kind == Kind.WORK) override?.work else override?.exercise
+   for (kind in listOf(Kind.WORK, Kind.EXERCISE, Kind.THINKING)) {
+    val explicit = when (kind) {
+     Kind.WORK -> override?.work
+     Kind.EXERCISE -> override?.exercise
+     Kind.THINKING -> override?.thinking
+     Kind.SLEEP -> null
+    }
     val cancelled = kind == Kind.WORK && explicit == null && holidays.status(date, config.prefs.region) == HolidayState.HOLIDAY
     if (!cancelled) {
      // An explicit override replaces the calendar day's work, including a recurring carry-in.
@@ -108,9 +123,9 @@ object TimeEngine {
   val dates = (0 until days).map { firstDate.plusDays(it.toLong()) }
   val spansByDay = dates.map { resolvedDay(config, it, holidays) }
   val spans = spansByDay.flatten()
-  // Mutually exclusive chart: sleep first, then work, then exercise. Free time uses the union.
+  // Mutually exclusive chart: sleep first, then work, then exercise, then thinking. Free time uses the union.
   val assigned = mutableListOf<Span>(); val breakdown = mutableMapOf<Kind, Duration>()
-  for (kind in listOf(Kind.SLEEP, Kind.WORK, Kind.EXERCISE)) {
+  for (kind in listOf(Kind.SLEEP, Kind.WORK, Kind.EXERCISE, Kind.THINKING)) {
    val own = subtract(merge(spans.filter { it.kind == kind }), assigned)
    breakdown[kind] = own.fold(Duration.ZERO) { d, s -> d + Duration.between(s.start, s.end) }; assigned += own
   }
@@ -128,6 +143,15 @@ object TimeEngine {
  fun activeOrNextWork(config: Configuration, now: Instant, holidays: HolidayProvider): Span? {
   val today = now.atZone(config.prefs.zone()).toLocalDate()
   return merge((0L..14L).flatMap { resolvedDay(config, today.plusDays(it), holidays) }.filter { it.kind == Kind.WORK }).firstOrNull { it.end > now }
+ }
+ fun activeThinking(config: Configuration, now: Instant, holidays: HolidayProvider?): Span? {
+  val hp = holidays ?: object : HolidayProvider {
+   override fun status(date: LocalDate, region: HolidayRegion) = HolidayState.WORKDAY
+   override fun getDataStatus(region: HolidayRegion, year: Int) = HolidayDataStatus(null, null, "", true)
+  }
+  val today = now.atZone(config.prefs.zone()).toLocalDate()
+  return merge((-1L..1L).flatMap { resolvedDay(config, today.plusDays(it), hp) }.filter { it.kind == Kind.THINKING })
+   .firstOrNull { !now.isBefore(it.start.minus(Duration.ofMinutes(15))) && now.isBefore(it.end) }
  }
  fun remainingToBedtime(
   config: Configuration,

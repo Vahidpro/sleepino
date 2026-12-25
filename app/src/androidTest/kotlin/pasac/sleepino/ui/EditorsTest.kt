@@ -14,9 +14,7 @@ import pasac.sleepino.core.DayRule
 import pasac.sleepino.core.Preferences
 import pasac.sleepino.core.SleepRule
 import pasac.sleepino.core.TimeSlot
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.format.TextStyle
 import org.junit.Rule
 import org.junit.Test
 
@@ -24,46 +22,32 @@ class EditorsTest {
  @get:Rule val compose = createComposeRule()
  private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
- @Test fun sleepEditorApplyPersistsImmediatelyWithoutNeedingSave() {
-  val tuesday = SleepRule(2, bedtime = 1320, wake = 360, durationMinutes = 450, useWakeTime = false)
-  val configuration = Configuration(prefs = Preferences(weekStart = 1), sleep = listOf(tuesday))
-  var applied: List<SleepRule>? = null
+ @Test fun sleepEditorSavesEveryNightDirectlyWithoutApplyTrap() {
+  val configuration = Configuration(prefs = Preferences(weekStart = 1, baseBedtime = 23 * 60, baseWake = 7 * 60))
   var saved: List<SleepRule>? = null
   compose.setContent {
    SleepTheme(configuration.prefs) {
     Column(Modifier.verticalScroll(rememberScrollState())) {
      SleepEditor(
       config = configuration,
-      onApply = { rules, _, _, _ -> applied = rules },
       onSave = { rules, _, _, _ -> saved = rules }
      )
     }
    }
   }
 
-  val locale = context.resources.configuration.locales[0]
-  val apply = compose.onNodeWithText(context.getString(R.string.apply_selected_days))
-  apply.assertIsNotEnabled()
-  for (day in listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY)) {
-   compose.onNodeWithText(day.getDisplayName(TextStyle.FULL, locale)).performScrollTo().performClick().assertIsSelected()
-  }
-  apply.performScrollTo().performClick()
+  compose.onNodeWithText(context.getString(R.string.sleep_mode_every_night)).assertExists()
+  compose.onNodeWithText(context.getString(R.string.save)).performScrollTo().performClick()
 
   compose.runOnIdle {
-   val rules = checkNotNull(applied)
-   check(saved == null)
-   check(rules.filter { it.enabled }.map { it.day } == listOf(1, 2, 3))
-   check(rules[1] == tuesday)
-   for (rule in listOf(rules[0], rules[2])) {
-    check(rule.useWakeTime && rule.bedtime == 1320 && rule.wake == 360)
-   }
+   val rules = checkNotNull(saved)
+   check(rules.size == 7 && rules.all { it.enabled && it.bedtime == 23 * 60 && it.wake == 7 * 60 })
   }
-  compose.onNodeWithText(context.getString(R.string.applied_to_draft)).assertExists()
  }
 
- @Test fun activityEditorAppliesSlotImmediatelyOnApply() {
+ @Test fun activityEditorSavesSelectedDaysDirectlyWithoutApplyTrap() {
   val configuration = Configuration(prefs = Preferences(weekStart = 1))
-  var applied: List<DayRule>? = null
+  var saved: List<DayRule>? = null
   compose.setContent {
    SleepTheme(configuration.prefs) {
     Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -72,24 +56,23 @@ class EditorsTest {
       kind = pasac.sleepino.core.Kind.WORK,
       p = configuration.prefs,
       locale = context.resources.configuration.locales[0],
-      onApply = { applied = it },
-      onSave = {}
+      onSave = { saved = it }
      )
     }
    }
   }
 
   compose.onNodeWithText(context.getString(R.string.weekdays)).performScrollTo().performClick().assertIsSelected()
-  compose.onNodeWithText(context.getString(R.string.apply_selected_days)).performScrollTo().performClick()
+  compose.onNodeWithText(context.getString(R.string.save)).performScrollTo().performClick()
 
   compose.runOnIdle {
-   val rules = checkNotNull(applied)
+   val rules = checkNotNull(saved)
    check(rules.filter { it.slots.isNotEmpty() }.map { it.day } == listOf(1, 2, 3, 4, 5))
    check(rules.first().slots == listOf(TimeSlot(540, 1020)))
   }
  }
 
- @Test fun overrideEditorSupportsQuickDateChipsAndSegmentedModes() {
+ @Test fun overrideEditorSupportsQuickDateChipsAndOneTapDayOff() {
   val prefs = Preferences(zoneId = "UTC")
   val tomorrow = LocalDate.now(prefs.zone()).plusDays(1)
   var saved: DateOverride? = null
@@ -106,7 +89,7 @@ class EditorsTest {
   }
 
   compose.onNodeWithText(context.getString(R.string.tomorrow)).performScrollTo().performClick().assertIsSelected()
-  compose.onAllNodesWithText(context.getString(R.string.override_off))[0].performScrollTo().performClick()
+  compose.onNodeWithText(context.getString(R.string.override_quick_day_off)).performScrollTo().performClick().assertIsSelected()
   compose.onNodeWithText(context.getString(R.string.save)).performScrollTo().performClick()
 
   compose.runOnIdle {

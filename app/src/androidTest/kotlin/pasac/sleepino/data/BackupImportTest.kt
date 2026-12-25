@@ -38,4 +38,51 @@ class BackupImportTest {
    db.close()
   }
  }
+
+ @Test fun wakeCheckInFieldsRoundTripAndInvalidQualityIsRejected() {
+  val context = InstrumentationRegistry.getInstrumentation().targetContext
+  val db = Room.inMemoryDatabaseBuilder(context, SleepDatabase::class.java).build()
+  try {
+   val manager = BackupManager(ConfigurationStore(context), db, Clock.systemUTC(), context)
+   val valid = manager.validate("""
+    {
+     "schemaVersion": 1,
+     "createdAt": 1795902000000,
+     "configuration": {},
+     "history": [{
+      "key": "2026-11-28",
+      "ownerDate": "2026-11-28",
+      "scheduled": 1795900000000,
+      "confirmed": 1795901000000,
+      "snoozes": 0,
+      "wakeConfirmed": 1795929800000,
+      "quality": 5
+     }]
+    }
+   """.trimIndent())
+   val entity = BedtimeEntity.from(valid.history.single())
+   assertEquals(1_795_929_800_000L, entity.wakeConfirmed)
+   assertEquals(5, entity.quality)
+
+   val rejected = runCatching {
+    manager.validate("""
+     {
+      "schemaVersion": 1,
+      "createdAt": 1795902000000,
+      "configuration": {},
+      "history": [{
+       "key": "2026-11-28",
+       "ownerDate": "2026-11-28",
+       "scheduled": 1795900000000,
+       "confirmed": 1795901000000,
+       "quality": 6
+      }]
+     }
+    """.trimIndent())
+   }.isFailure
+   assertEquals(true, rejected)
+  } finally {
+   db.close()
+  }
+ }
 }

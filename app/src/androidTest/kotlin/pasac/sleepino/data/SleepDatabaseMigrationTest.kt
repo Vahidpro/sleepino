@@ -53,4 +53,46 @@ class SleepDatabaseMigrationTest {
    }
   }
  }
+
+ @Test fun migrationFrom2To3AddsNullableWakeAndQualityColumns() {
+  val name = "sleep-migration-2-3"
+  val entry = BedtimeEntity("2026-11-28", "2026-11-28", 1_795_900_000_000L, 1_795_901_000_000L, 1, manual = true, unscheduled = false)
+  helper.createDatabase(name, 2).use { db ->
+   db.execSQL(
+    "INSERT INTO bedtimes (`key`, ownerDate, scheduled, confirmed, snoozes, manual, unscheduled) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    arrayOf<Any>(entry.key, entry.ownerDate, entry.scheduled, entry.confirmed, entry.snoozes, 1, 0)
+   )
+  }
+  helper.runMigrationsAndValidate(name, 3, true, MIGRATION_2_3).use { db ->
+   db.query("SELECT `key`, ownerDate, scheduled, confirmed, snoozes, manual, unscheduled, wakeConfirmed, quality FROM bedtimes").use { cursor ->
+    assertTrue(cursor.moveToFirst())
+    assertEquals(entry.key, cursor.getString(0))
+    assertEquals(1, cursor.getInt(5))
+    assertEquals(0, cursor.getInt(6))
+    assertTrue(cursor.isNull(7))
+    assertTrue(cursor.isNull(8))
+    assertFalse(cursor.moveToNext())
+   }
+  }
+ }
+
+ @Test fun migrationFrom1To3ChainPreservesAllData() {
+  val name = "sleep-migration-1-3"
+  helper.createDatabase(name, 1).use { db ->
+   db.execSQL(
+    "INSERT INTO bedtimes (`key`, ownerDate, scheduled, confirmed, snoozes) VALUES (?, ?, ?, ?, ?)",
+    arrayOf<Any>("2026-11-29", "2026-11-29", 1_795_986_400_000L, 1_795_986_000_000L, 0)
+   )
+  }
+  helper.runMigrationsAndValidate(name, 3, true, MIGRATION_1_2, MIGRATION_2_3).use { db ->
+   db.query("SELECT `key`, manual, unscheduled, wakeConfirmed, quality FROM bedtimes").use { cursor ->
+    assertTrue(cursor.moveToFirst())
+    assertEquals("2026-11-29", cursor.getString(0))
+    assertEquals(0, cursor.getInt(1))
+    assertEquals(0, cursor.getInt(2))
+    assertTrue(cursor.isNull(3))
+    assertTrue(cursor.isNull(4))
+   }
+  }
+ }
 }

@@ -1,7 +1,9 @@
 package pasac.sleepino.sky
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -12,6 +14,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import pasac.sleepino.core.SkyPhase
 import kotlin.math.PI
@@ -112,12 +115,33 @@ fun skyPalette(phase: SkyPhase): SkyPalette = when (phase) {
  )
 }
 
+private data class SkySpark(val origin: Offset, val startMillis: Long)
+
+private const val SKY_SPARK_DURATION_MS = 1100L
+
 @Composable
 fun SkyIllustration(
  phase: SkyPhase,
  reduced: Boolean,
- modifier: Modifier = Modifier
+ modifier: Modifier = Modifier,
+ parallaxOffset: Offset = Offset.Zero,
+ lunarPhase: Float? = null,
+ breathingScale: Float? = null,
+ interactive: Boolean = false
 ) {
+ val sparks = remember { mutableStateListOf<SkySpark>() }
+ var sparkFrameMillis by remember { mutableLongStateOf(0L) }
+ LaunchedEffect(interactive, reduced, sparks.size) {
+  if (!interactive || reduced || sparks.isEmpty()) return@LaunchedEffect
+  while (sparks.isNotEmpty()) {
+   withFrameMillis { nowMillis ->
+    sparkFrameMillis = nowMillis
+    sparks.removeAll { nowMillis - it.startMillis >= SKY_SPARK_DURATION_MS }
+   }
+  }
+ }
+
+ val px = if (reduced) Offset.Zero else parallaxOffset
  val transition = if (reduced) null else rememberInfiniteTransition(label = "sky-animation")
 
  val floatY by if (reduced) remember { mutableFloatStateOf(0f) }
@@ -230,172 +254,199 @@ fun SkyIllustration(
   label = "sleep-breath"
  )
 
- Box(modifier = modifier) {
-  Canvas(modifier = Modifier.fillMaxSize()) {
-   if (size.minDimension <= 0f) return@Canvas
+ val auroraPhase by if (reduced) remember { mutableFloatStateOf(0.3f) }
+ else checkNotNull(transition).animateFloat(
+  initialValue = 0f,
+  targetValue = 1f,
+  animationSpec = infiniteRepeatable(
+   animation = tween(durationMillis = 16000, easing = LinearEasing),
+   repeatMode = RepeatMode.Restart
+  ),
+  label = "aurora-phase"
+ )
 
-   val radius = minOf(88.dp.toPx(), size.width * .25f, size.height * .42f)
-   val bob = floatY.dp.toPx()
+ val tapModifier = if (interactive && !reduced) {
+  Modifier.pointerInput(Unit) {
+   detectTapGestures { offset ->
+    val nowMillis = System.nanoTime() / 1_000_000L
+    if (sparks.size >= 3) sparks.removeAt(0)
+    sparks.add(SkySpark(offset, nowMillis))
+    sparkFrameMillis = nowMillis
+   }
+  }
+ } else Modifier
 
-   when (phase) {
-    SkyPhase.DAWN, SkyPhase.MORNING, SkyPhase.DAY, SkyPhase.GOLDEN_HOUR, SkyPhase.TWILIGHT -> {
-     val (orbX, orbY) = when (phase) {
-      SkyPhase.DAWN -> .34f to .72f
-      SkyPhase.MORNING -> .44f to .53f
-      SkyPhase.DAY -> .56f to .43f
-      SkyPhase.GOLDEN_HOUR -> .65f to .55f
-      SkyPhase.TWILIGHT -> .72f to .71f
-      else -> .56f to .50f
-     }
-     val orbit = Offset(size.width * orbX, size.height * orbY + bob)
+ Box(modifier = modifier.then(tapModifier)) {
+  Crossfade(
+   targetState = phase,
+   animationSpec = if (reduced) snap() else tween(durationMillis = 560, easing = FastOutSlowInEasing),
+   label = "sky-phase-crossfade"
+  ) { activePhase ->
+   Canvas(modifier = Modifier.fillMaxSize()) {
+    if (size.minDimension <= 0f) return@Canvas
 
-     // Soft horizon atmospheric glow for low-sun phases
-     if (phase == SkyPhase.DAWN || phase == SkyPhase.GOLDEN_HOUR || phase == SkyPhase.TWILIGHT) {
-      val horizonColor = when (phase) {
-       SkyPhase.DAWN -> Color(0xFFFFB899)
-       SkyPhase.GOLDEN_HOUR -> Color(0xFFFFD085)
-       else -> Color(0xFFFF8C7A)
+    val radius = minOf(88.dp.toPx(), size.width * .25f, size.height * .42f)
+    val bob = floatY.dp.toPx()
+
+    when (activePhase) {
+     SkyPhase.DAWN, SkyPhase.MORNING, SkyPhase.DAY, SkyPhase.GOLDEN_HOUR, SkyPhase.TWILIGHT -> {
+      val (orbX, orbY) = when (activePhase) {
+       SkyPhase.DAWN -> .34f to .72f
+       SkyPhase.MORNING -> .44f to .53f
+       SkyPhase.DAY -> .56f to .43f
+       SkyPhase.GOLDEN_HOUR -> .65f to .55f
+       SkyPhase.TWILIGHT -> .72f to .71f
+       else -> .56f to .50f
       }
-      val horizonCenter = Offset(orbit.x, size.height * .95f)
-      val horizonRadius = size.width * .78f
+      val orbit = Offset(size.width * orbX, size.height * orbY + bob) + px * 0.42f
+
+      // Soft horizon atmospheric glow for low-sun phases
+      if (activePhase == SkyPhase.DAWN || activePhase == SkyPhase.GOLDEN_HOUR || activePhase == SkyPhase.TWILIGHT) {
+       val horizonColor = when (activePhase) {
+        SkyPhase.DAWN -> Color(0xFFFFB899)
+        SkyPhase.GOLDEN_HOUR -> Color(0xFFFFD085)
+        else -> Color(0xFFFF8C7A)
+       }
+       val horizonCenter = Offset(orbit.x, size.height * .95f)
+       val horizonRadius = size.width * .78f
+       drawCircle(
+        Brush.radialGradient(listOf(horizonColor.copy(alpha = .34f), Color.Transparent), center = horizonCenter, radius = horizonRadius),
+        horizonRadius,
+        horizonCenter
+       )
+      }
+
+      // Lingering or emerging stars at dawn & twilight
+      if (activePhase == SkyPhase.DAWN || activePhase == SkyPhase.TWILIGHT) {
+       val horizonStars = listOf(.11f to .18f, .24f to .29f, .47f to .13f, .62f to .22f, .81f to .16f, .90f to .31f)
+       for ((idx, pt) in horizonStars.withIndex()) {
+        val twinkle = if (reduced) 0.55f else (0.30f + 0.50f * ((sin((starPhase * 2 * PI + idx * 1.7f)).toFloat() + 1f) / 2f))
+        drawSparkleStar(
+         center = Offset(size.width * pt.first, size.height * pt.second),
+         r = minOf((2.2f + idx % 2).dp.toPx(), radius * .11f),
+         color = Color(0xFFFFEEF5).copy(alpha = twinkle * .72f)
+        )
+       }
+      }
+
+      // Sun atmospheric bloom & rotating rays
+      val bloomColor = when (activePhase) {
+       SkyPhase.DAWN -> Color(0xFFFFC5A1)
+       SkyPhase.GOLDEN_HOUR -> Color(0xFFFFD88F)
+       SkyPhase.TWILIGHT -> Color(0xFFFF9C84)
+       else -> Color(0xFFFFEAB8)
+      }
+      val bloomRadius = radius * (2.05f + 0.16f * pulse)
       drawCircle(
-       Brush.radialGradient(listOf(horizonColor.copy(alpha = .34f), Color.Transparent), center = horizonCenter, radius = horizonRadius),
-       horizonRadius,
-       horizonCenter
+       Brush.radialGradient(listOf(bloomColor.copy(alpha = .28f + .10f * pulse), Color.Transparent), center = orbit, radius = bloomRadius),
+       bloomRadius,
+       orbit
+      )
+
+      val rayAlpha = if (activePhase == SkyPhase.DAWN || activePhase == SkyPhase.TWILIGHT) .09f else .14f
+      val rayCount = 10
+      rotate(degrees = rayRotation, pivot = orbit) {
+       for (i in 0 until rayCount) {
+        val angle = (i * (360f / rayCount)) * (PI.toFloat() / 180f)
+        val inner = radius * 1.08f
+        val outer = radius * (if (i % 2 == 0) 1.62f else 1.44f)
+        drawLine(
+         color = bloomColor.copy(alpha = rayAlpha),
+         start = Offset(orbit.x + cos(angle) * inner, orbit.y + sin(angle) * inner),
+         end = Offset(orbit.x + cos(angle) * outer, orbit.y + sin(angle) * outer),
+         strokeWidth = (if (i % 2 == 0) 3.5f else 2.2f).dp.toPx(),
+         cap = StrokeCap.Round
+        )
+       }
+      }
+
+      val coronaRadius = radius * (1.36f + 0.08f * pulse)
+      drawCircle(bloomColor.copy(alpha = .18f + .08f * pulse), coronaRadius, orbit)
+
+      val sunColors = when (activePhase) {
+       SkyPhase.DAWN -> listOf(Color(0xFFFFF0DB), Color(0xFFFFBE94), Color(0xFFF0877D))
+       SkyPhase.MORNING -> listOf(Color(0xFFFFF8E2), Color(0xFFFFDC88), Color(0xFFFFC35E))
+       SkyPhase.DAY -> listOf(Color(0xFFFFF9E6), Color(0xFFFFD875), Color(0xFFFFB94D))
+       SkyPhase.GOLDEN_HOUR -> listOf(Color(0xFFFFF0CE), Color(0xFFFFC46B), Color(0xFFF3935B))
+       else -> listOf(Color(0xFFFFDFC2), Color(0xFFF69973), Color(0xFFD96468))
+      }
+      drawCircle(
+       Brush.radialGradient(sunColors, center = orbit - Offset(radius * .26f, radius * .26f), radius = radius * 1.28f),
+       radius,
+       orbit
+      )
+      drawCircle(
+       color = Color.White.copy(alpha = .24f),
+       radius = radius - 1.dp.toPx(),
+       center = orbit,
+       style = Stroke(width = 1.5.dp.toPx())
+      )
+
+      // Soft floating light motes for daytime clarity
+      if (activePhase == SkyPhase.MORNING || activePhase == SkyPhase.DAY || activePhase == SkyPhase.GOLDEN_HOUR) {
+       val motes = listOf(.14f to .32f, .24f to .58f, .82f to .26f, .88f to .62f)
+       for ((idx, pt) in motes.withIndex()) {
+        val drift = sin(starPhase * 2 * PI + idx * 1.3f).toFloat() * 3.dp.toPx()
+        drawCircle(
+         color = Color.White.copy(alpha = .22f),
+         radius = (2.2f + idx % 2).dp.toPx(),
+         center = Offset(size.width * pt.first, size.height * pt.second + drift)
+        )
+       }
+      }
+
+      // Gliding morning birds with gentle wing beats
+      if (activePhase == SkyPhase.MORNING) {
+       val flightAlpha = (if (reduced) 0.34f else sin(morningFlight * PI).toFloat().coerceIn(0f, 1f) * 0.42f)
+       val flockOffsets = listOf(0f to 0f, -.075f to -.055f, -.13f to .045f)
+       val leadX = size.width * (.10f + .78f * morningFlight)
+       val leadY = size.height * (.28f - .06f * sin(morningFlight * PI).toFloat())
+       for ((idx, rel) in flockOffsets.withIndex()) {
+        val flap = if (reduced) 0.45f else sin(morningFlight * 2 * PI * 7 + idx * 1.15f).toFloat()
+        drawMorningBird(
+         center = Offset(leadX + size.width * rel.first, leadY + size.height * rel.second),
+         wingSpan = minOf((9.5f - idx * 1.2f).dp.toPx(), radius * .13f),
+         flap = flap,
+         color = Color(0xFF153D5E).copy(alpha = flightAlpha * (1f - idx * .15f))
+        )
+       }
+      }
+
+      // Three depth-layered clouds
+      val mistTint = when (activePhase) {
+       SkyPhase.DAWN -> Color(0xFFFCC7B8)
+       SkyPhase.GOLDEN_HOUR -> Color(0xFFFFE5BD)
+       SkyPhase.TWILIGHT -> Color(0xFFF3B3AE)
+       else -> Color.White
+      }
+      val cloudHighlight = when (activePhase) {
+       SkyPhase.DAWN -> Color(0xFFFFE4D6)
+       SkyPhase.GOLDEN_HOUR -> Color(0xFFFFF2D6)
+       SkyPhase.TWILIGHT -> Color(0xFFFFD5CC)
+       else -> Color.White
+      }
+      drawSoftCloud(
+       center = Offset(size.width * .18f + cloudDrift2.dp.toPx() * .5f, size.height * .44f) + px * 0.30f,
+       scale = radius * .48f,
+       baseColor = mistTint.copy(alpha = .24f),
+       highlightColor = cloudHighlight.copy(alpha = .28f)
+      )
+      drawSoftCloud(
+       center = Offset(size.width * .68f + cloudDrift2.dp.toPx(), size.height * (if (activePhase == SkyPhase.TWILIGHT || activePhase == SkyPhase.DAWN) .52f else .38f)) + px * 0.58f,
+       scale = radius * .68f,
+       baseColor = mistTint.copy(alpha = .36f),
+       highlightColor = cloudHighlight.copy(alpha = .45f)
+      )
+      drawSoftCloud(
+       center = Offset(size.width * .28f + cloudDrift1.dp.toPx(), size.height * .71f) + px * 1.0f,
+       scale = radius * .98f,
+       baseColor = mistTint.copy(alpha = .62f),
+       highlightColor = cloudHighlight.copy(alpha = .78f)
       )
      }
 
-     // Lingering or emerging stars at dawn & twilight
-     if (phase == SkyPhase.DAWN || phase == SkyPhase.TWILIGHT) {
-      val horizonStars = listOf(.11f to .18f, .24f to .29f, .47f to .13f, .62f to .22f, .81f to .16f, .90f to .31f)
-      for ((idx, pt) in horizonStars.withIndex()) {
-       val twinkle = if (reduced) 0.55f else (0.30f + 0.50f * ((sin((starPhase * 2 * PI + idx * 1.7f)).toFloat() + 1f) / 2f))
-       drawSparkleStar(
-        center = Offset(size.width * pt.first, size.height * pt.second),
-        r = minOf((2.2f + idx % 2).dp.toPx(), radius * .11f),
-        color = Color(0xFFFFEEF5).copy(alpha = twinkle * .72f)
-       )
-      }
-     }
-
-     // Sun atmospheric bloom & rotating rays
-     val bloomColor = when (phase) {
-      SkyPhase.DAWN -> Color(0xFFFFC5A1)
-      SkyPhase.GOLDEN_HOUR -> Color(0xFFFFD88F)
-      SkyPhase.TWILIGHT -> Color(0xFFFF9C84)
-      else -> Color(0xFFFFEAB8)
-     }
-     val bloomRadius = radius * (2.05f + 0.16f * pulse)
-     drawCircle(
-      Brush.radialGradient(listOf(bloomColor.copy(alpha = .28f + .10f * pulse), Color.Transparent), center = orbit, radius = bloomRadius),
-      bloomRadius,
-      orbit
-     )
-
-     val rayAlpha = if (phase == SkyPhase.DAWN || phase == SkyPhase.TWILIGHT) .09f else .14f
-     val rayCount = 10
-     rotate(degrees = rayRotation, pivot = orbit) {
-      for (i in 0 until rayCount) {
-       val angle = (i * (360f / rayCount)) * (PI.toFloat() / 180f)
-       val inner = radius * 1.08f
-       val outer = radius * (if (i % 2 == 0) 1.62f else 1.44f)
-       drawLine(
-        color = bloomColor.copy(alpha = rayAlpha),
-        start = Offset(orbit.x + cos(angle) * inner, orbit.y + sin(angle) * inner),
-        end = Offset(orbit.x + cos(angle) * outer, orbit.y + sin(angle) * outer),
-        strokeWidth = (if (i % 2 == 0) 3.5f else 2.2f).dp.toPx(),
-        cap = StrokeCap.Round
-       )
-      }
-     }
-
-     val coronaRadius = radius * (1.36f + 0.08f * pulse)
-     drawCircle(bloomColor.copy(alpha = .18f + .08f * pulse), coronaRadius, orbit)
-
-     val sunColors = when (phase) {
-      SkyPhase.DAWN -> listOf(Color(0xFFFFF0DB), Color(0xFFFFBE94), Color(0xFFF0877D))
-      SkyPhase.MORNING -> listOf(Color(0xFFFFF8E2), Color(0xFFFFDC88), Color(0xFFFFC35E))
-      SkyPhase.DAY -> listOf(Color(0xFFFFF9E6), Color(0xFFFFD875), Color(0xFFFFB94D))
-      SkyPhase.GOLDEN_HOUR -> listOf(Color(0xFFFFF0CE), Color(0xFFFFC46B), Color(0xFFF3935B))
-      else -> listOf(Color(0xFFFFDFC2), Color(0xFFF69973), Color(0xFFD96468))
-     }
-     drawCircle(
-      Brush.radialGradient(sunColors, center = orbit - Offset(radius * .26f, radius * .26f), radius = radius * 1.28f),
-      radius,
-      orbit
-     )
-     drawCircle(
-      color = Color.White.copy(alpha = .24f),
-      radius = radius - 1.dp.toPx(),
-      center = orbit,
-      style = Stroke(width = 1.5.dp.toPx())
-     )
-
-     // Soft floating light motes for daytime clarity
-     if (phase == SkyPhase.MORNING || phase == SkyPhase.DAY || phase == SkyPhase.GOLDEN_HOUR) {
-      val motes = listOf(.14f to .32f, .24f to .58f, .82f to .26f, .88f to .62f)
-      for ((idx, pt) in motes.withIndex()) {
-       val drift = sin(starPhase * 2 * PI + idx * 1.3f).toFloat() * 3.dp.toPx()
-       drawCircle(
-        color = Color.White.copy(alpha = .22f),
-        radius = (2.2f + idx % 2).dp.toPx(),
-        center = Offset(size.width * pt.first, size.height * pt.second + drift)
-       )
-      }
-     }
-
-     // Gliding morning birds with gentle wing beats
-     if (phase == SkyPhase.MORNING) {
-      val flightAlpha = (if (reduced) 0.34f else sin(morningFlight * PI).toFloat().coerceIn(0f, 1f) * 0.42f)
-      val flockOffsets = listOf(0f to 0f, -.075f to -.055f, -.13f to .045f)
-      val leadX = size.width * (.10f + .78f * morningFlight)
-      val leadY = size.height * (.28f - .06f * sin(morningFlight * PI).toFloat())
-      for ((idx, rel) in flockOffsets.withIndex()) {
-       val flap = if (reduced) 0.45f else sin(morningFlight * 2 * PI * 7 + idx * 1.15f).toFloat()
-       drawMorningBird(
-        center = Offset(leadX + size.width * rel.first, leadY + size.height * rel.second),
-        wingSpan = minOf((9.5f - idx * 1.2f).dp.toPx(), radius * .13f),
-        flap = flap,
-        color = Color(0xFF153D5E).copy(alpha = flightAlpha * (1f - idx * .15f))
-       )
-      }
-     }
-
-     // Three depth-layered clouds
-     val mistTint = when (phase) {
-      SkyPhase.DAWN -> Color(0xFFFCC7B8)
-      SkyPhase.GOLDEN_HOUR -> Color(0xFFFFE5BD)
-      SkyPhase.TWILIGHT -> Color(0xFFF3B3AE)
-      else -> Color.White
-     }
-     val cloudHighlight = when (phase) {
-      SkyPhase.DAWN -> Color(0xFFFFE4D6)
-      SkyPhase.GOLDEN_HOUR -> Color(0xFFFFF2D6)
-      SkyPhase.TWILIGHT -> Color(0xFFFFD5CC)
-      else -> Color.White
-     }
-     drawSoftCloud(
-      center = Offset(size.width * .18f + cloudDrift2.dp.toPx() * .5f, size.height * .44f),
-      scale = radius * .48f,
-      baseColor = mistTint.copy(alpha = .24f),
-      highlightColor = cloudHighlight.copy(alpha = .28f)
-     )
-     drawSoftCloud(
-      center = Offset(size.width * .68f + cloudDrift2.dp.toPx(), size.height * (if (phase == SkyPhase.TWILIGHT || phase == SkyPhase.DAWN) .52f else .38f)),
-      scale = radius * .68f,
-      baseColor = mistTint.copy(alpha = .36f),
-      highlightColor = cloudHighlight.copy(alpha = .45f)
-     )
-     drawSoftCloud(
-      center = Offset(size.width * .28f + cloudDrift1.dp.toPx(), size.height * .71f),
-      scale = radius * .98f,
-      baseColor = mistTint.copy(alpha = .62f),
-      highlightColor = cloudHighlight.copy(alpha = .78f)
-     )
-    }
-
-    SkyPhase.OVERDUE -> {
-     val orbit = Offset(size.width * .50f, size.height * .52f + bob * 1.15f)
+     SkyPhase.OVERDUE -> {
+     val orbit = Offset(size.width * .50f, size.height * .52f + bob * 1.15f) + px * 0.42f
 
      // Deep nocturnal nebula & subtle warm lantern ember behind the eclipsed moon
      drawCircle(
@@ -616,15 +667,46 @@ fun SkyIllustration(
     }
 
     SkyPhase.NIGHT, SkyPhase.WIND_DOWN, SkyPhase.RESTING -> {
-     val (orbX, orbY) = when (phase) {
+     val (orbX, orbY) = when (activePhase) {
       SkyPhase.RESTING -> .50f to .56f
       SkyPhase.WIND_DOWN -> .54f to .49f
       else -> .56f to .47f
      }
-     val orbit = Offset(size.width * orbX, size.height * orbY + bob)
+     val orbit = Offset(size.width * orbX, size.height * orbY + bob) + px * 0.42f
+     val activePulse = breathingScale ?: pulse
+     val moonScale = if (breathingScale != null) (1f + 0.055f * activePulse) else 1f
+     val effRadius = radius * moonScale
+
+     // Soft nocturnal aurora borealis ribbons along the upper sky
+     val auroraPrimary = when (activePhase) {
+      SkyPhase.WIND_DOWN -> Color(0xFF9E8CFF)
+      SkyPhase.RESTING -> Color(0xFF4CA8D8)
+      else -> Color(0xFF53E0C6)
+     }
+     val auroraSecondary = when (activePhase) {
+      SkyPhase.WIND_DOWN -> Color(0xFF6B8AFF)
+      SkyPhase.RESTING -> Color(0xFF6376D6)
+      else -> Color(0xFF6D8BFF)
+     }
+     drawAuroraRibbon(
+      phase = auroraPhase,
+      yFraction = 0.21f,
+      amplitude = minOf(22.dp.toPx(), size.height * 0.06f),
+      thickness = minOf(52.dp.toPx(), size.height * 0.14f),
+      color = auroraPrimary.copy(alpha = if (activePhase == SkyPhase.RESTING) 0.07f else 0.10f),
+      parallax = px * 0.14f
+     )
+     drawAuroraRibbon(
+      phase = (auroraPhase + 0.42f) % 1f,
+      yFraction = 0.28f,
+      amplitude = minOf(18.dp.toPx(), size.height * 0.05f),
+      thickness = minOf(40.dp.toPx(), size.height * 0.11f),
+      color = auroraSecondary.copy(alpha = if (activePhase == SkyPhase.RESTING) 0.05f else 0.08f),
+      parallax = px * 0.22f
+     )
 
      // Soft diagonal nebula / Milky Way wash
-     val nebulaColor = when (phase) {
+     val nebulaColor = when (activePhase) {
       SkyPhase.WIND_DOWN -> Color(0xFF8C7AE6)
       SkyPhase.RESTING -> Color(0xFF2E5C9E)
       else -> Color(0xFF3E78FF)
@@ -641,7 +723,7 @@ fun SkyIllustration(
      )
 
      // Stardust background
-     val dustAlpha = if (phase == SkyPhase.RESTING) .48f else .42f
+     val dustAlpha = if (activePhase == SkyPhase.RESTING) .48f else .42f
      val dustColor = Color(0xFFB9D7FB)
      val dust = Path().apply {
       for (index in 1..72) {
@@ -662,10 +744,10 @@ fun SkyIllustration(
       .33f to .68f, .38f to .31f, .42f to .12f, .48f to .85f, .57f to .14f,
       .69f to .10f, .74f to .72f, .79f to .29f, .83f to .58f, .89f to .84f, .94f to .36f
      )
-     val starBaseTint = if (phase == SkyPhase.WIND_DOWN) Color(0xFFEBE6FF) else Color(0xFFE5F2FF)
+     val starBaseTint = if (activePhase == SkyPhase.WIND_DOWN) Color(0xFFEBE6FF) else Color(0xFFE5F2FF)
      for ((index, point) in starPoints.withIndex()) {
-      val center = Offset(size.width * point.first, size.height * point.second)
-      if ((center - orbit).getDistance() <= radius * 1.1f) continue
+      val center = Offset(size.width * point.first, size.height * point.second) + px * 0.18f
+      if ((center - orbit).getDistance() <= effRadius * 1.1f) continue
       val twinkle = if (reduced) 0.85f
       else (0.42f + 0.58f * ((sin((starPhase * 2 * PI + index * 1.4f)).toFloat() + 1f) / 2f))
       drawSparkleStar(
@@ -676,7 +758,7 @@ fun SkyIllustration(
      }
 
      // Periodic shooting star in Night & Resting states
-     if (!reduced && (phase == SkyPhase.NIGHT || phase == SkyPhase.RESTING) && meteorPhase < 0.18f) {
+     if (!reduced && (activePhase == SkyPhase.NIGHT || activePhase == SkyPhase.RESTING) && meteorPhase < 0.18f) {
       val t = meteorPhase / 0.18f
       val meteorAlpha = sin(t * PI).toFloat().coerceIn(0f, 1f) * 0.85f
       val start = Offset(size.width * (0.14f + 0.34f * t), size.height * (0.12f + 0.20f * t))
@@ -691,72 +773,163 @@ fun SkyIllustration(
       drawCircle(Color.White.copy(alpha = meteorAlpha), 2.2.dp.toPx(), start)
      }
 
-     // Moon halo + breathing rings for Wind-Down
-     val haloColor = when (phase) {
+     // Moon halo + breathing rings for Wind-Down (or active Breathing Mode)
+     val haloColor = when (activePhase) {
       SkyPhase.WIND_DOWN -> Color(0x42A794FF)
       SkyPhase.RESTING -> Color(0x2A5BA8FF)
       else -> Color(0x403DC5FF)
      }
-     val haloRadius = radius * (1.75f + 0.22f * pulse)
+     val haloFactor = if (breathingScale != null) (1.65f + 0.48f * activePulse) else (1.75f + 0.22f * activePulse)
+     val haloRadius = effRadius * haloFactor
      drawCircle(Brush.radialGradient(listOf(haloColor, Color.Transparent), center = orbit, radius = haloRadius), haloRadius, orbit)
 
-     if (phase == SkyPhase.WIND_DOWN) {
+     if (activePhase == SkyPhase.WIND_DOWN || breathingScale != null) {
       val ringTint = Color(0xFFC5B8FF)
-      val ring1 = radius * (1.24f + 0.20f * pulse)
-      val ring2 = radius * (1.46f + 0.28f * pulse)
-      drawCircle(ringTint.copy(alpha = .24f * (1f - pulse * .4f)), ring1, orbit, style = Stroke(width = 1.6.dp.toPx()))
-      drawCircle(ringTint.copy(alpha = .14f * (1f - pulse * .5f)), ring2, orbit, style = Stroke(width = 1.2.dp.toPx()))
+      val r1 = if (breathingScale != null) (1.18f + 0.42f * activePulse) else (1.24f + 0.20f * activePulse)
+      val r2 = if (breathingScale != null) (1.38f + 0.58f * activePulse) else (1.46f + 0.28f * activePulse)
+      drawCircle(ringTint.copy(alpha = .24f * (1f - activePulse * .35f)), effRadius * r1, orbit, style = Stroke(width = 1.6.dp.toPx()))
+      drawCircle(ringTint.copy(alpha = .14f * (1f - activePulse * .45f)), effRadius * r2, orbit, style = Stroke(width = 1.2.dp.toPx()))
      }
 
      // Moonlit drifting night clouds (behind moon for depth, one softly below)
-     val nightCloudTint = if (phase == SkyPhase.WIND_DOWN) Color(0xFFA7A3DB) else Color(0xFF8BA7D6)
+     val nightCloudTint = if (activePhase == SkyPhase.WIND_DOWN) Color(0xFFA7A3DB) else Color(0xFF8BA7D6)
      drawSoftCloud(
-      center = Offset(size.width * .72f + cloudDrift2.dp.toPx(), size.height * .36f),
-      scale = radius * .62f,
+      center = Offset(size.width * .72f + cloudDrift2.dp.toPx(), size.height * .36f) + px * 0.58f,
+      scale = effRadius * .62f,
       baseColor = nightCloudTint.copy(alpha = .16f),
       highlightColor = nightCloudTint.copy(alpha = .24f)
      )
 
-     // Sculpted crescent moon with craters & rim highlight
-     val moon = Path.combine(
-      PathOperation.Difference,
-      Path().apply { addOval(Rect(orbit, radius)) },
-      Path().apply { addOval(Rect(orbit + Offset(radius * .52f, -radius * .43f), radius * .88f)) }
-     )
-     val moonColors = when (phase) {
+     // Sculpted moon with optional real astronomical lunar phase & subtle earthshine
+     val moonColors = when (activePhase) {
       SkyPhase.WIND_DOWN -> listOf(Color(0xFFF2EEFF), Color(0xFFC5BEFF), Color(0xFF8C86E8))
       SkyPhase.RESTING -> listOf(Color(0xFFDCEBFF), Color(0xFF8BBCEB), Color(0xFF4F87C4))
       else -> listOf(Color(0xFFECFAFF), Color(0xFF9BE4FF), Color(0xFF49C6FC))
      }
      val moonlight = Brush.linearGradient(
       moonColors,
-      start = orbit - Offset(radius, radius),
-      end = orbit + Offset(radius, radius)
+      start = orbit - Offset(effRadius, effRadius),
+      end = orbit + Offset(effRadius, effRadius)
      )
+     val moon = if (lunarPhase == null) {
+      Path.combine(
+       PathOperation.Difference,
+       Path().apply { addOval(Rect(orbit, effRadius)) },
+       Path().apply { addOval(Rect(orbit + Offset(effRadius * .52f, -effRadius * .43f), effRadius * .88f)) }
+      )
+     } else {
+      val lp = lunarPhase.coerceIn(0f, 1f)
+      val illumination = ((1f - cos(lp * 2f * PI.toFloat())) / 2f).coerceIn(0f, 1f)
+      val side = if (lp <= 0.5f) -1f else 1f
+      val offsetMag = 0.40f + illumination * 1.95f
+      val shadowOffset = Offset(side * effRadius * offsetMag, -effRadius * (0.28f * (1f - illumination)))
+      drawCircle(color = Color(0xFF0A142C).copy(alpha = 0.55f), radius = effRadius * 0.96f, center = orbit)
+      drawCircle(color = moonColors.first().copy(alpha = 0.16f), radius = effRadius * 0.96f, center = orbit, style = Stroke(width = 1.dp.toPx()))
+      Path.combine(
+       PathOperation.Difference,
+       Path().apply { addOval(Rect(orbit, effRadius)) },
+       Path().apply { addOval(Rect(orbit + shadowOffset, effRadius * 0.94f)) }
+      )
+     }
      drawPath(moon, moonlight)
      clipPath(moon) {
-      drawCircle(Color.White.copy(alpha = .22f), radius * .24f, orbit + Offset(-radius * .46f, radius * .12f))
-      drawCircle(Color.Black.copy(alpha = .08f), radius * .16f, orbit + Offset(-radius * .22f, radius * .48f))
-      drawCircle(Color.Black.copy(alpha = .06f), radius * .11f, orbit + Offset(-radius * .52f, -radius * .26f))
+      drawCircle(Color.White.copy(alpha = .22f), effRadius * .24f, orbit + Offset(-effRadius * .46f, effRadius * .12f))
+      drawCircle(Color.Black.copy(alpha = .08f), effRadius * .16f, orbit + Offset(-effRadius * .22f, effRadius * .48f))
+      drawCircle(Color.Black.copy(alpha = .06f), effRadius * .11f, orbit + Offset(-effRadius * .52f, -effRadius * .26f))
      }
 
      // Companion evening star near crescent horn
      drawSparkleStar(
-      center = orbit + Offset(radius * .74f, -radius * .58f),
-      r = minOf(4.2.dp.toPx(), radius * .16f) * (0.85f + 0.25f * pulse),
+      center = orbit + Offset(effRadius * .74f, -effRadius * .58f),
+      r = minOf(4.2.dp.toPx(), effRadius * .16f) * (0.85f + 0.25f * activePulse),
       color = starBaseTint.copy(alpha = .85f)
      )
 
      drawSoftCloud(
-      center = Offset(size.width * .28f + cloudDrift1.dp.toPx(), size.height * .72f),
-      scale = radius * .92f,
+      center = Offset(size.width * .28f + cloudDrift1.dp.toPx(), size.height * .72f) + px * 1.0f,
+      scale = effRadius * .92f,
       baseColor = nightCloudTint.copy(alpha = .22f),
       highlightColor = nightCloudTint.copy(alpha = .32f)
      )
     }
    }
   }
+  }
+  if (sparks.isNotEmpty()) {
+   Canvas(Modifier.fillMaxSize()) {
+    val nowMillis = sparkFrameMillis
+    for (spark in sparks) {
+     val t = ((nowMillis - spark.startMillis).toFloat() / SKY_SPARK_DURATION_MS).coerceIn(0f, 1f)
+     val fade = (1f - t) * (1f - t)
+     val ringRadius = (12f + t * 76f).dp.toPx()
+     drawCircle(
+      color = Color(0xFFF3E9FF).copy(alpha = 0.42f * fade),
+      radius = ringRadius,
+      center = spark.origin,
+      style = Stroke(width = 1.6.dp.toPx())
+     )
+     val travel = (t * 92f).dp.toPx()
+     val head = spark.origin + Offset(travel, travel * 0.42f)
+     val tailLen = minOf(travel, 44.dp.toPx())
+     val tail = head - Offset(tailLen, tailLen * 0.42f)
+     drawLine(
+      brush = Brush.linearGradient(
+       listOf(Color.Transparent, Color(0xFFFFF5D6).copy(alpha = 0.90f * fade)),
+       start = tail,
+       end = head
+      ),
+      start = tail,
+      end = head,
+      strokeWidth = 2.2.dp.toPx(),
+      cap = StrokeCap.Round
+     )
+     drawSparkleStar(center = head, r = (4.5f * (1f - t * 0.5f)).dp.toPx(), color = Color.White.copy(alpha = 0.92f * fade))
+    }
+   }
+  }
  }
+}
+
+private fun DrawScope.drawAuroraRibbon(
+ phase: Float,
+ yFraction: Float,
+ amplitude: Float,
+ thickness: Float,
+ color: Color,
+ parallax: Offset
+) {
+ val baseY = size.height * yFraction + parallax.y
+ val startX = -size.width * 0.08f + parallax.x
+ val endX = size.width * 1.08f + parallax.x
+ val waveShift = phase * 2f * PI.toFloat()
+ val steps = 12
+ val spanX = endX - startX
+ val path = Path().apply {
+  for (i in 0..steps) {
+   val u = i / steps.toFloat()
+   val x = startX + spanX * u
+   val y = baseY + sin(u * 2f * PI.toFloat() * 1.3f + waveShift) * amplitude
+   if (i == 0) moveTo(x, y) else lineTo(x, y)
+  }
+  for (i in steps downTo 0) {
+   val u = i / steps.toFloat()
+   val x = startX + spanX * u
+   val edgeScale = 0.45f + 0.55f * sin(u * PI.toFloat())
+   val y = baseY + sin(u * 2f * PI.toFloat() * 1.3f + waveShift) * amplitude + thickness * edgeScale
+   lineTo(x, y)
+  }
+  close()
+ }
+ drawPath(
+  path = path,
+  brush = Brush.horizontalGradient(
+   0f to Color.Transparent,
+   0.25f to color,
+   0.55f to color.copy(alpha = color.alpha * 1.25f),
+   0.85f to color.copy(alpha = color.alpha * 0.8f),
+   1f to Color.Transparent
+  )
+ )
 }
 
 private fun DrawScope.drawSleepZ(

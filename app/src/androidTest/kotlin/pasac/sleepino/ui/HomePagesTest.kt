@@ -53,7 +53,7 @@ class HomePagesTest {
    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     SleepTheme(Preferences()) {
      HomePages(
-      dashboard = { onReports ->
+      dashboard = { onReports, _ ->
        Button(onClick = onReports) { Text("Go to reports") }
       },
       reports = { onBack ->

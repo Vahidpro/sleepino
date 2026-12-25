@@ -67,7 +67,7 @@ fun previewState(
 @Preview(name="Settings (Schedule & Focus)",showBackground=true,widthDp=393,heightDp=760)
 @Composable fun SettingsSchedulePreview(){val s=previewState(Preferences(zoneId="Asia/Tehran",theme=ThemeMode.DARK,notifications=true,dnd=true));SleepTheme(s.config.prefs){Surface(Modifier.fillMaxSize()){SettingsContent(s=s,onBack={},onEditor={},holidayStatus=HolidayDataStatus(LocalDate.of(2026,3,21),LocalDate.of(2027,3,20),"preview",true))}}}
 @Preview(name="Settings (Appearance & Home)",showBackground=true,widthDp=393,heightDp=760)
-@Composable fun SettingsAppearancePreview(){val s=previewState(Preferences(zoneId="Asia/Tehran",theme=ThemeMode.DARK));SleepTheme(s.config.prefs){Surface(Modifier.fillMaxSize()){SettingsContent(s=s,onBack={},onEditor={},initialScrollIndex=4)}}}
+@Composable fun SettingsAppearancePreview(){val s=previewState(Preferences(zoneId="Asia/Tehran",theme=ThemeMode.DARK));SleepTheme(s.config.prefs){Surface(Modifier.fillMaxSize()){SettingsContent(s=s,onBack={},onEditor={},page=SettingsPage.APPEARANCE)}}}
 
 @Preview(name = "Glass Night", showBackground = true, widthDp = 393, heightDp = 760)
 @Preview(name = "Glass Night (Persian)", locale = "fa", showBackground = true, widthDp = 393, heightDp = 760)
@@ -101,7 +101,7 @@ fun previewState(
 @Composable fun LiquidGlassSettingsDarkPreview() {
  val s = previewState(Preferences(zoneId = "Asia/Tehran", theme = ThemeMode.DARK, liquidGlass = true))
  SleepTheme(s.config.prefs) {
-  SettingsContent(s = s, onBack = {}, onEditor = {}, initialScrollIndex = 4)
+  SettingsContent(s = s, onBack = {}, onEditor = {}, page = SettingsPage.APPEARANCE)
  }
 }
 
@@ -109,7 +109,7 @@ fun previewState(
 @Composable fun LiquidGlassSettingsLightPreview() {
  val s = previewState(Preferences(zoneId = "Asia/Tehran", theme = ThemeMode.LIGHT, liquidGlass = true))
  SleepTheme(s.config.prefs) {
-  SettingsContent(s = s, onBack = {}, onEditor = {}, initialScrollIndex = 4)
+  SettingsContent(s = s, onBack = {}, onEditor = {}, page = SettingsPage.APPEARANCE)
  }
 }
 

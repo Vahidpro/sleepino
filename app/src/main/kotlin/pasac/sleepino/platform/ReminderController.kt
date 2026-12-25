@@ -98,7 +98,14 @@ enum class ManualResult { Saved, Replaced, Future, Conflict, Failed }
   if(config.prefs.dnd) dnd.setActive(true)
   scheduleLocked(); refreshWidgets(context); occurrence.key
  }
- suspend fun recordManual(date: LocalDate, clockMinutes: Int, replace: Boolean): ManualResult = mutex.withLock {
+ suspend fun recordManual(
+  date: LocalDate,
+  clockMinutes: Int,
+  replace: Boolean,
+  wakeConfirmed: Long? = null,
+  quality: Int? = null,
+  clearWake: Boolean = false
+ ): ManualResult = mutex.withLock {
   val config = store.get(); val now = clock.instant()
   if (date > now.atZone(config.prefs.zone()).toLocalDate()) return@withLock ManualResult.Future
   val (scheduled, unscheduled) = ManualEntry.referenceBedtime(config, date)
@@ -110,8 +117,11 @@ enum class ManualResult { Saved, Replaced, Future, Conflict, Failed }
   val existing = history.find(key)
   if (existing != null && !replace) return@withLock ManualResult.Conflict
   val session = currentSession(config, now, key)
+  val nextWake = if (clearWake) null else (wakeConfirmed ?: existing?.wakeConfirmed)?.takeIf { it > confirmed.toEpochMilli() }
+  val nextQuality = if (clearWake) null else (quality ?: existing?.quality)?.takeIf { it in 1..5 }
   history.save(BedtimeEntity(key, key, scheduled.toEpochMilli(), confirmed.toEpochMilli(),
-   existing?.snoozes ?: session?.snoozes ?: 0, manual = true, unscheduled = unscheduled))
+   existing?.snoozes ?: session?.snoozes ?: 0, manual = true, unscheduled = unscheduled,
+   wakeConfirmed = nextWake, quality = nextQuality))
   session?.let { store.setSession(it.copy(completed = true)); notices.dismiss() }
   scheduleLocked(updateDnd = false); refreshWidgets(context)
   if (existing == null) ManualResult.Saved else ManualResult.Replaced
@@ -133,6 +143,13 @@ enum class ManualResult { Saved, Replaced, Future, Conflict, Failed }
    store.setSession(it.copy(completed = true)); notices.dismiss()
   }
   scheduleLocked(updateDnd = !record.manual); refreshWidgets(context)
+ }
+ suspend fun recordWakeCheckIn(key: String, wakeConfirmed: Long, quality: Int?): Boolean = mutex.withLock {
+  val existing = history.find(key) ?: return@withLock false
+  if (wakeConfirmed <= existing.confirmed || (quality != null && quality !in 1..5)) return@withLock false
+  history.recordWakeCheckIn(key, wakeConfirmed, quality)
+  refreshWidgets(context)
+  true
  }
  private suspend fun currentSession(config: Configuration, now: Instant, key: String): ActiveSession? {
   val occurrence = TimeEngine.activeSleep(config, now)?.takeIf { it.key == key } ?: return null

@@ -3,7 +3,7 @@ package pasac.sleepino.core
 import kotlinx.serialization.Serializable
 import java.time.*
 
-@Serializable enum class Kind { SLEEP, WORK, EXERCISE }
+@Serializable enum class Kind { SLEEP, WORK, EXERCISE, THINKING }
 @Serializable enum class HolidayRegion { IRAN, US, NONE }
 @Serializable enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
 @Serializable data class TimeSlot(val start: Int, val end: Int) {
@@ -15,7 +15,7 @@ import java.time.*
 @Serializable data class DayRule(val day: Int, val slots: List<TimeSlot> = emptyList(), val breaks: List<TimeSlot> = emptyList()) {
  init { require(day in 1..7 && slots.size <= 12 && breaks.size <= 12) }
 }
-@Serializable data class DateOverride(val date: String, val work: List<TimeSlot>? = null, val sleepEnabled: Boolean? = null, val bedtime: Int? = null, val wake: Int? = null, val exercise: List<TimeSlot>? = null) {
+@Serializable data class DateOverride(val date: String, val work: List<TimeSlot>? = null, val sleepEnabled: Boolean? = null, val bedtime: Int? = null, val wake: Int? = null, val exercise: List<TimeSlot>? = null, val thinking: List<TimeSlot>? = null) {
  init { LocalDate.parse(date); require(bedtime == null || bedtime in 0..1439); require(wake == null || wake in 0..1439) }
 }
 @Serializable data class ReminderStage(val id: Int, val offsetMinutes: Int, val text: String = "", val enabled: Boolean = true) {
@@ -60,7 +60,11 @@ import java.time.*
  val showYear: Boolean = true,
  val showBedtime: Boolean = true,
  val showDayType: Boolean = true,
- val liquidGlass: Boolean = false
+ val liquidGlass: Boolean = false,
+ val caffeineCutoffEnabled: Boolean = true,
+ val caffeineCutoffHours: Int = 8,
+ val skyParallax: Boolean = true,
+ val interactiveSky: Boolean = true
 ) {
  init {
   require(language in setOf("system", "en", "fa")); require(weekStart in 1..7)
@@ -68,6 +72,7 @@ import java.time.*
   require(snoozeMinutes in 1..180 && maxSnoozes in 0..20)
   require(dndStartOffset in -720..720 && dndEndMinutes in 0..1439 && routineLeadMinutes in 0..720)
   require(baseBedtime in 0..1439 && baseWake in 0..1439)
+  require(caffeineCutoffHours in 4..12)
   if (zoneId != "system") ZoneId.of(zoneId)
  }
  fun zone(): ZoneId = if (zoneId == "system") ZoneId.systemDefault() else ZoneId.of(zoneId)
@@ -77,6 +82,7 @@ import java.time.*
  val sleep: List<SleepRule> = emptyList(),
  val work: List<DayRule> = emptyList(),
  val exercise: List<DayRule> = emptyList(),
+ val thinking: List<DayRule> = emptyList(),
  val overrides: List<DateOverride> = emptyList(),
  val reminders: List<ReminderStage> = listOf(ReminderStage(1, -30), ReminderStage(2, -10), ReminderStage(3, 0)),
  val routine: List<RoutineItem> = listOf(RoutineItem("phone", "", 1), RoutineItem("teeth", "", 2), RoutineItem("clothes", "", 3), RoutineItem("rest", "", 4))
@@ -85,15 +91,19 @@ import java.time.*
   require(sleep.map { it.day }.distinct().size == sleep.size && sleep.size <= 7)
   require(work.map { it.day }.distinct().size == work.size && work.size <= 7)
   require(exercise.map { it.day }.distinct().size == exercise.size && exercise.size <= 7)
+  require(thinking.map { it.day }.distinct().size == thinking.size && thinking.size <= 7)
   require(reminders.map { it.id }.distinct().size == reminders.size && reminders.size <= 20)
   require(routine.size <= 100 && routine.map { it.id }.distinct().size == routine.size)
   require(overrides.map { it.date }.distinct().size == overrides.size && overrides.size <= 5000)
  }
 }
-@Serializable data class SleepRecord(val key: String, val ownerDate: String, val scheduled: Long, val confirmed: Long, val snoozes: Int = 0, val manual: Boolean = false, val unscheduled: Boolean = false)
+@Serializable data class SleepRecord(val key: String, val ownerDate: String, val scheduled: Long, val confirmed: Long, val snoozes: Int = 0, val manual: Boolean = false, val unscheduled: Boolean = false, val wakeConfirmed: Long? = null, val quality: Int? = null)
 @Serializable data class RoutineRecord(val key: String, val itemId: String, val ownerDate: String, val completed: Long)
+@Serializable data class ThoughtNote(val id: String, val createdAt: Long, val text: String, val durationMinutes: Int = 10) {
+ init { require(id.length in 1..200 && text.length in 1..2000 && durationMinutes in 1..240) }
+}
 @Serializable data class ActiveSession(val key: String, val scheduled: Long, val snoozedUntil: Long? = null, val snoozes: Int = 0, val emitted: Set<String> = emptySet(), val completed: Boolean = false)
-@Serializable data class Backup(val schemaVersion: Int = 1, val createdAt: Long, val configuration: Configuration, val history: List<SleepRecord> = emptyList(), val routines: List<RoutineRecord> = emptyList())
+@Serializable data class Backup(val schemaVersion: Int = 1, val createdAt: Long, val configuration: Configuration, val history: List<SleepRecord> = emptyList(), val routines: List<RoutineRecord> = emptyList(), val thoughts: List<ThoughtNote> = emptyList())
 
 data class Span(val start: Instant, val end: Instant, val kind: Kind) { init { require(!end.isBefore(start)) } }
 data class SleepOccurrence(val owner: LocalDate, val start: Instant, val end: Instant) { val key: String get() = owner.toString() }

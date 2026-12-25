@@ -4,7 +4,11 @@ package pasac.sleepino.ui
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -127,6 +131,7 @@ class LiquidGlassBackdropState internal constructor(
 }
 
 val LocalGlassBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
+internal val LocalGlassShimmerShift = compositionLocalOf { 0f }
 
 private class RootPositionHolder {
  var value by mutableStateOf(Offset.Zero)
@@ -308,6 +313,12 @@ fun LiquidGlassScrollScreen(
   }
   val headerBlurPx = with(density) { 22.dp.toPx() }
 
+  val reduced = LocalReducedMotion.current
+  val shimmerShift by remember(reduced) {
+   derivedStateOf {
+    if (reduced) 0f else kotlin.math.sin(scrollTick() * 0.0028f) * 0.14f
+   }
+  }
   Box(
    Modifier
     .fillMaxSize()
@@ -348,9 +359,14 @@ fun LiquidGlassScrollScreen(
        }
      )
     }
-    fadedContent()
+    CompositionLocalProvider(LocalGlassShimmerShift provides shimmerShift) {
+     fadedContent()
+    }
    }
-   CompositionLocalProvider(LocalGlassBackdrop provides scrollState) {
+   CompositionLocalProvider(
+    LocalGlassBackdrop provides scrollState,
+    LocalGlassShimmerShift provides shimmerShift
+   ) {
     header()
    }
   }
@@ -360,50 +376,59 @@ fun LiquidGlassScrollScreen(
 @Composable
 fun AmbientGlassBackdrop(modifier: Modifier = Modifier) {
  val theme = LocalLiquidGlassTheme.current
+ val reduced = LocalReducedMotion.current || LocalInspectionMode.current
  val accent = theme.accent
+ val (tTop, tMid, tBottom) = when {
+  theme.dark && theme.amoled -> Triple(Color.Black, Color.Black, Color.Black)
+  theme.dark -> Triple(
+   lerp(Color(0xFF070C1B), accent, 0.08f),
+   lerp(Color(0xFF0D1429), accent, 0.05f),
+   Color(0xFF060A16)
+  )
+  else -> Triple(
+   lerp(Color(0xFFE6EEFA), accent, 0.12f),
+   Color(0xFFF3F6FC),
+   lerp(Color(0xFFE9EFF9), FreeColor, 0.10f)
+  )
+ }
+ val tBloom1 = if (theme.dark && theme.amoled) accent.copy(alpha = 0.10f) else accent.copy(alpha = 0.18f)
+ val tBloom2 = when {
+  theme.dark && theme.amoled -> Color(0xFF2E6BFF).copy(alpha = 0.07f)
+  theme.dark -> Color(0xFF3D8BFF).copy(alpha = 0.14f)
+  else -> Color(0xFF72BDF9).copy(alpha = 0.18f)
+ }
+ val tBloom3 = when {
+  theme.dark && theme.amoled -> FreeColor.copy(alpha = 0.06f)
+  theme.dark -> FreeColor.copy(alpha = 0.10f)
+  else -> Color(0xFF7CE0CA).copy(alpha = 0.13f)
+ }
+ val tBloom4 = when {
+  theme.dark && theme.amoled -> lerp(accent, Color(0xFF9C6BFF), 0.45f).copy(alpha = 0.09f)
+  theme.dark -> lerp(accent, Color(0xFFA070FF), 0.45f).copy(alpha = 0.16f)
+  else -> lerp(Color(0xFFF4C4DD), accent, 0.35f).copy(alpha = 0.15f)
+ }
+ val colorSpec = enterSpec<Color>(reduced, MotionTokens.ThemeMs)
+ val topColor by animateColorAsState(tTop, colorSpec, label = "ambient-top")
+ val midColor by animateColorAsState(tMid, colorSpec, label = "ambient-mid")
+ val bottomColor by animateColorAsState(tBottom, colorSpec, label = "ambient-bottom")
+ val bloom1 by animateColorAsState(tBloom1, colorSpec, label = "ambient-b1")
+ val bloom2 by animateColorAsState(tBloom2, colorSpec, label = "ambient-b2")
+ val bloom3 by animateColorAsState(tBloom3, colorSpec, label = "ambient-b3")
+ val bloom4 by animateColorAsState(tBloom4, colorSpec, label = "ambient-b4")
+ val b3CenterX = if (!theme.dark) 0.78f else if (theme.amoled) 0.20f else 0.15f
+ val b3CenterY = if (!theme.dark) 0.58f else if (theme.amoled) 0.68f else 0.65f
+ val b4CenterX = if (!theme.dark) 0.18f else 0.86f
+ val b4CenterY = if (!theme.dark) 0.86f else 0.88f
+
  Canvas(modifier.fillMaxSize()) {
   if (size.minDimension <= 0f) return@Canvas
   val w = size.width
   val h = size.height
-  when {
-   theme.dark && theme.amoled -> {
-    drawRect(Color.Black)
-    drawRadialBloom(Offset(w * 0.10f, h * 0.12f), w * 1.25f, accent.copy(alpha = 0.10f))
-    drawRadialBloom(Offset(w * 0.92f, h * 0.24f), w * 1.20f, Color(0xFF2E6BFF).copy(alpha = 0.07f))
-    drawRadialBloom(Offset(w * 0.20f, h * 0.68f), w * 1.25f, FreeColor.copy(alpha = 0.06f))
-    drawRadialBloom(Offset(w * 0.85f, h * 0.88f), w * 1.30f, lerp(accent, Color(0xFF9C6BFF), 0.45f).copy(alpha = 0.09f))
-   }
-   theme.dark -> {
-    drawRect(
-     Brush.verticalGradient(
-      listOf(
-       lerp(Color(0xFF070C1B), accent, 0.08f),
-       lerp(Color(0xFF0D1429), accent, 0.05f),
-       Color(0xFF060A16)
-      )
-     )
-    )
-    drawRadialBloom(Offset(w * 0.10f, h * 0.10f), w * 1.35f, accent.copy(alpha = 0.18f))
-    drawRadialBloom(Offset(w * 0.92f, h * 0.24f), w * 1.25f, Color(0xFF3D8BFF).copy(alpha = 0.14f))
-    drawRadialBloom(Offset(w * 0.15f, h * 0.65f), w * 1.30f, FreeColor.copy(alpha = 0.10f))
-    drawRadialBloom(Offset(w * 0.86f, h * 0.88f), w * 1.35f, lerp(accent, Color(0xFFA070FF), 0.45f).copy(alpha = 0.16f))
-   }
-   else -> {
-    drawRect(
-     Brush.verticalGradient(
-      listOf(
-       lerp(Color(0xFFE6EEFA), accent, 0.12f),
-       Color(0xFFF3F6FC),
-       lerp(Color(0xFFE9EFF9), FreeColor, 0.10f)
-      )
-     )
-    )
-    drawRadialBloom(Offset(w * 0.10f, h * 0.10f), w * 1.35f, accent.copy(alpha = 0.18f))
-    drawRadialBloom(Offset(w * 0.92f, h * 0.24f), w * 1.30f, Color(0xFF72BDF9).copy(alpha = 0.18f))
-    drawRadialBloom(Offset(w * 0.78f, h * 0.58f), w * 1.25f, Color(0xFF7CE0CA).copy(alpha = 0.13f))
-    drawRadialBloom(Offset(w * 0.18f, h * 0.86f), w * 1.35f, lerp(Color(0xFFF4C4DD), accent, 0.35f).copy(alpha = 0.15f))
-   }
-  }
+  drawRect(Brush.verticalGradient(listOf(topColor, midColor, bottomColor)))
+  drawRadialBloom(Offset(w * 0.10f, h * 0.11f), w * 1.30f, bloom1)
+  drawRadialBloom(Offset(w * 0.92f, h * 0.24f), w * 1.25f, bloom2)
+  drawRadialBloom(Offset(w * b3CenterX, h * b3CenterY), w * 1.28f, bloom3)
+  drawRadialBloom(Offset(w * b4CenterX, h * b4CenterY), w * 1.32f, bloom4)
  }
 }
 
@@ -422,7 +447,7 @@ internal fun Modifier.glassPressScale(interactionSource: InteractionSource): Mod
  val scale by animateFloatAsState(
   targetValue = if (pressed && !reduced) 0.962f else 1f,
   animationSpec = if (reduced) androidx.compose.animation.core.snap()
-  else if (pressed) motionSpec(false, 90)
+  else if (pressed) motionSpec(false, MotionTokens.PressDownMs)
   else spring(dampingRatio = 0.62f, stiffness = 520f),
   label = "glass-press-scale"
  )
@@ -447,6 +472,7 @@ fun Modifier.liquidGlass(
 ): Modifier {
  val theme = LocalLiquidGlassTheme.current
  val backdrop = LocalGlassBackdrop.current
+ val shimmerShift = if (LocalReducedMotion.current) 0f else LocalGlassShimmerShift.current
  val isLight = overLightBackdrop ?: !theme.dark
  val isInspection = LocalInspectionMode.current
  val canRefract = refract && Build.VERSION.SDK_INT >= 33 && !isInspection
@@ -459,6 +485,41 @@ fun Modifier.liquidGlass(
  val cornerHintPx = with(density) { cornerRadiusHint.toPx() }
  val refractionStrengthPx = with(density) { 3.dp.toPx() }
  val borderPx = with(density) { borderWidth.toPx() }
+ val reducedTheme = LocalReducedMotion.current || isInspection
+ val themeSpec = enterSpec<Color>(reducedTheme, MotionTokens.ThemeMs)
+ val animatedAccent by animateColorAsState(theme.accent, themeSpec, label = "glass-accent")
+ val baseVeilTarget = when (tone) {
+  GlassTone.HERO_CARD -> if (isLight) Color.White.copy(alpha = 0.36f) else Color(0xFF081022).copy(alpha = 0.24f)
+  GlassTone.FLOATING_BAR -> when {
+   isLight -> Color.White.copy(alpha = 0.68f)
+   theme.amoled -> Color(0xFF080B13).copy(alpha = 0.72f)
+   else -> Color(0xFF0E162B).copy(alpha = 0.60f)
+  }
+  GlassTone.PILL -> when {
+   isLight -> Color.White.copy(alpha = 0.52f)
+   theme.amoled -> Color(0xFF06080F).copy(alpha = 0.54f)
+   else -> Color(0xFF0B1328).copy(alpha = 0.38f)
+  }
+  GlassTone.PANEL -> when {
+   isLight -> Color.White.copy(alpha = 0.70f)
+   theme.amoled -> Color(0xFF090C14).copy(alpha = 0.72f)
+   else -> Color(0xFF0E162B).copy(alpha = 0.58f)
+  }
+  GlassTone.CHIP -> if (isLight) Color.White.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.09f)
+  GlassTone.INSET -> if (isLight) Color(0xFF1A2238).copy(alpha = 0.06f) else Color.White.copy(alpha = 0.07f)
+  GlassTone.SHEET, GlassTone.DIALOG -> when {
+   isLight -> Color(0xFFF6F8FD).copy(alpha = 0.90f)
+   theme.amoled -> Color(0xFF0A0D16).copy(alpha = 0.93f)
+   else -> Color(0xFF10182E).copy(alpha = 0.87f)
+  }
+ }
+ val floatingSolidTarget = when {
+  isLight -> Color(0xFFF3F6FD).copy(alpha = 0.86f)
+  theme.amoled -> Color(0xFF080B13).copy(alpha = 0.88f)
+  else -> Color(0xFF0E162B).copy(alpha = 0.82f)
+ }
+ val animatedVeil by animateColorAsState(baseVeilTarget, themeSpec, label = "glass-veil")
+ val animatedFloatingSolidVeil by animateColorAsState(floatingSolidTarget, themeSpec, label = "glass-floating-solid-veil")
 
  return this
   .onGloballyPositioned { coords ->
@@ -525,38 +586,10 @@ fun Modifier.liquidGlass(
     }
 
     // Translucent glass veil tailored for tone & backdrop luminance
-    val veil = when (tone) {
-     GlassTone.HERO_CARD -> if (isLight) Color.White.copy(alpha = 0.36f) else Color(0xFF081022).copy(alpha = 0.24f)
-     GlassTone.FLOATING_BAR -> if (activeBackdrop != null) {
-      when {
-       isLight -> Color.White.copy(alpha = 0.68f)
-       theme.amoled -> Color(0xFF080B13).copy(alpha = 0.72f)
-       else -> Color(0xFF0E162B).copy(alpha = 0.60f)
-      }
-     } else {
-      when {
-       isLight -> Color(0xFFF3F6FD).copy(alpha = 0.86f)
-       theme.amoled -> Color(0xFF080B13).copy(alpha = 0.88f)
-       else -> Color(0xFF0E162B).copy(alpha = 0.82f)
-      }
-     }
-     GlassTone.PILL -> when {
-      isLight -> Color.White.copy(alpha = 0.52f)
-      theme.amoled -> Color(0xFF06080F).copy(alpha = 0.54f)
-      else -> Color(0xFF0B1328).copy(alpha = 0.38f)
-     }
-     GlassTone.PANEL -> when {
-      isLight -> Color.White.copy(alpha = 0.70f)
-      theme.amoled -> Color(0xFF090C14).copy(alpha = 0.72f)
-      else -> Color(0xFF0E162B).copy(alpha = 0.58f)
-     }
-     GlassTone.CHIP -> if (isLight) Color.White.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.09f)
-     GlassTone.INSET -> if (isLight) Color(0xFF1A2238).copy(alpha = 0.06f) else Color.White.copy(alpha = 0.07f)
-     GlassTone.SHEET, GlassTone.DIALOG -> when {
-      isLight -> Color(0xFFF6F8FD).copy(alpha = 0.90f)
-      theme.amoled -> Color(0xFF0A0D16).copy(alpha = 0.93f)
-      else -> Color(0xFF10182E).copy(alpha = 0.87f)
-     }
+    val veil = if (tone == GlassTone.FLOATING_BAR && activeBackdrop == null) {
+     animatedFloatingSolidVeil
+    } else {
+     animatedVeil
     }
     drawRect(veil)
 
@@ -576,7 +609,7 @@ fun Modifier.liquidGlass(
      Brush.linearGradient(
       0.0f to Color.White.copy(alpha = 0.38f),
       0.45f to Color.White.copy(alpha = 0.08f),
-      1.0f to theme.accent.copy(alpha = 0.06f),
+      1.0f to animatedAccent.copy(alpha = 0.06f),
       start = Offset.Zero,
       end = Offset(size.width, size.height)
      )
@@ -584,7 +617,7 @@ fun Modifier.liquidGlass(
      Brush.linearGradient(
       0.0f to Color.White.copy(alpha = if (tone == GlassTone.HERO_CARD) 0.12f else 0.08f),
       0.45f to Color.White.copy(alpha = 0.02f),
-      1.0f to theme.accent.copy(alpha = 0.05f),
+      1.0f to animatedAccent.copy(alpha = 0.05f),
       start = Offset.Zero,
       end = Offset(size.width, size.height)
      )
@@ -613,26 +646,27 @@ fun Modifier.liquidGlass(
    }
 
    // 3. Outer directional specular rim
+   val rimDx = size.width * shimmerShift
    val rimBrush = if (isLight) {
     Brush.linearGradient(
      0.0f to Color.White.copy(alpha = 0.96f),
      0.22f to Color.White.copy(alpha = 0.72f),
-     0.50f to lerp(Color.White, theme.accent, 0.25f).copy(alpha = 0.24f),
+     0.50f to lerp(Color.White, animatedAccent, 0.25f).copy(alpha = 0.24f),
      0.78f to Color.White.copy(alpha = 0.46f),
      1.0f to Color.White.copy(alpha = 0.74f),
-     start = Offset.Zero,
-     end = Offset(size.width, size.height)
+     start = Offset(rimDx, 0f),
+     end = Offset(size.width + rimDx, size.height)
     )
    } else {
     val startAlpha = if (tone == GlassTone.HERO_CARD || tone == GlassTone.PILL) 0.60f else 0.50f
     Brush.linearGradient(
      0.0f to Color.White.copy(alpha = startAlpha),
      0.24f to Color.White.copy(alpha = 0.28f),
-     0.50f to lerp(Color.White, theme.accent, 0.35f).copy(alpha = 0.10f),
+     0.50f to lerp(Color.White, animatedAccent, 0.35f).copy(alpha = 0.10f),
      0.78f to Color.White.copy(alpha = 0.16f),
      1.0f to Color.White.copy(alpha = 0.28f),
-     start = Offset.Zero,
-     end = Offset(size.width, size.height)
+     start = Offset(rimDx, 0f),
+     end = Offset(size.width + rimDx, size.height)
     )
    }
    drawPath(outlinePath, rimBrush, style = Stroke(width = borderPx))
@@ -699,17 +733,23 @@ fun LiquidGlassIconButton(
 ) {
  val interactions = remember { MutableInteractionSource() }
  val pressed by interactions.collectIsPressedAsState()
+ val reduced = LocalReducedMotion.current
  val pressProgress by animateFloatAsState(
   if (pressed) 1f else 0f,
-  motionSpec(LocalReducedMotion.current, 110),
+  motionSpec(reduced, 110),
   label = "glass-icon-press"
+ )
+ val enabledAlpha by animateFloatAsState(
+  if (enabled) 1f else 0.42f,
+  enterSpec(reduced, MotionTokens.FastMs),
+  label = "glass-icon-enabled"
  )
  CompositionLocalProvider(LocalContentColor provides contentColor) {
   Box(
    modifier = modifier
     .size(GlassMetrics.IconButtonTouch)
     .glassPressScale(interactions)
-    .alpha(if (enabled) 1f else 0.42f)
+    .alpha(enabledAlpha)
     .clip(CircleShape)
     .clickable(
      interactionSource = interactions,
@@ -803,14 +843,23 @@ fun LiquidGlassButton(
 ) {
  val interactions = remember { MutableInteractionSource() }
  val pressed by interactions.collectIsPressedAsState()
+ val reduced = LocalReducedMotion.current
  val pressProgress by animateFloatAsState(
   if (pressed) 1f else 0f,
-  motionSpec(LocalReducedMotion.current, 100),
+  motionSpec(reduced, 100),
   label = "glass-button-press"
  )
- val topTint = lerp(containerTint, Color.White, 0.16f).copy(alpha = 0.88f)
- val bottomTint = containerTint.copy(alpha = 0.78f)
- val rimColor = lerp(containerTint, Color.White, 0.72f)
+ val enabledAlpha by animateFloatAsState(
+  if (enabled) 1f else 0.42f,
+  enterSpec(reduced, MotionTokens.FastMs),
+  label = "glass-button-enabled"
+ )
+ val tintSpec = enterSpec<Color>(reduced || LocalInspectionMode.current, MotionTokens.ThemeMs)
+ val animContainerTint by animateColorAsState(containerTint, tintSpec, label = "glass-btn-tint")
+ val animContentColor by animateColorAsState(contentColor, tintSpec, label = "glass-btn-ink")
+ val topTint = lerp(animContainerTint, Color.White, 0.16f).copy(alpha = 0.88f)
+ val bottomTint = animContainerTint.copy(alpha = 0.78f)
+ val rimColor = lerp(animContainerTint, Color.White, 0.72f)
 
  val buttonTextStyle = MaterialTheme.typography.labelLarge.copy(
   fontSize = GlassMetrics.ButtonFontSize,
@@ -818,13 +867,13 @@ fun LiquidGlassButton(
   fontWeight = FontWeight.SemiBold
  )
 
- CompositionLocalProvider(LocalContentColor provides contentColor) {
+ CompositionLocalProvider(LocalContentColor provides animContentColor) {
   ProvideTextStyle(buttonTextStyle) {
    Row(
     modifier = modifier
      .heightIn(min = GlassMetrics.ButtonHeight)
      .glassPressScale(interactions)
-     .alpha(if (enabled) 1f else 0.42f)
+     .alpha(enabledAlpha)
      .drawBehind {
       if (size.minDimension <= 0f) return@drawBehind
       val outline = shape.createOutline(size, layoutDirection, this)
@@ -838,7 +887,7 @@ fun LiquidGlassButton(
         val spread = maxSpreadPx * frac
         val alpha = (1f - frac) * (1f - frac) * 0.10f
         translate(top = maxOffsetYPx * frac) {
-         drawPath(path, containerTint.copy(alpha = alpha), style = Stroke(width = spread * 2f, join = StrokeJoin.Round))
+         drawPath(path, animContainerTint.copy(alpha = alpha), style = Stroke(width = spread * 2f, join = StrokeJoin.Round))
         }
        }
       }
@@ -897,10 +946,16 @@ fun LiquidGlassOutlinedButton(
 ) {
  val interactions = remember { MutableInteractionSource() }
  val pressed by interactions.collectIsPressedAsState()
+ val reduced = LocalReducedMotion.current
  val pressProgress by animateFloatAsState(
   if (pressed) 1f else 0f,
-  motionSpec(LocalReducedMotion.current, 100),
+  motionSpec(reduced, 100),
   label = "glass-outlined-press"
+ )
+ val enabledAlpha by animateFloatAsState(
+  if (enabled) 1f else 0.42f,
+  enterSpec(reduced, MotionTokens.FastMs),
+  label = "glass-outlined-enabled"
  )
  val buttonTextStyle = MaterialTheme.typography.labelLarge.copy(
   fontSize = GlassMetrics.ButtonFontSize,
@@ -913,7 +968,7 @@ fun LiquidGlassOutlinedButton(
     modifier = modifier
      .heightIn(min = GlassMetrics.ButtonHeight)
      .glassPressScale(interactions)
-     .alpha(if (enabled) 1f else 0.42f)
+     .alpha(enabledAlpha)
      .liquidGlass(
       shape = shape,
       tone = GlassTone.PILL,
@@ -949,16 +1004,23 @@ fun LiquidGlassTonalButton(
  content: @Composable RowScope.() -> Unit
 ) {
  val theme = LocalLiquidGlassTheme.current
+ val reduced = LocalReducedMotion.current
  val interactions = remember { MutableInteractionSource() }
  val pressed by interactions.collectIsPressedAsState()
  val pressProgress by animateFloatAsState(
   if (pressed) 1f else 0f,
-  motionSpec(LocalReducedMotion.current, 100),
+  motionSpec(reduced, 100),
   label = "glass-tonal-press"
  )
+ val enabledAlpha by animateFloatAsState(
+  if (enabled) 1f else 0.42f,
+  enterSpec(reduced, MotionTokens.FastMs),
+  label = "glass-tonal-enabled"
+ )
  val accent = MaterialTheme.colorScheme.primary
- val tintColor = accent.copy(alpha = if (theme.dark) 0.26f else 0.20f)
- val textColor = if (theme.dark) lerp(accent, Color.White, 0.65f) else MaterialTheme.colorScheme.primary
+ val tintSpec = enterSpec<Color>(reduced || LocalInspectionMode.current, MotionTokens.ThemeMs)
+ val tintColor by animateColorAsState(accent.copy(alpha = if (theme.dark) 0.26f else 0.20f), tintSpec, label = "glass-tonal-tint")
+ val textColor by animateColorAsState(if (theme.dark) lerp(accent, Color.White, 0.65f) else MaterialTheme.colorScheme.primary, tintSpec, label = "glass-tonal-ink")
  val buttonTextStyle = MaterialTheme.typography.labelLarge.copy(
   fontSize = GlassMetrics.ButtonFontSize,
   lineHeight = 18.sp,
@@ -971,7 +1033,7 @@ fun LiquidGlassTonalButton(
     modifier = modifier
      .heightIn(min = GlassMetrics.ButtonHeight)
      .glassPressScale(interactions)
-     .alpha(if (enabled) 1f else 0.42f)
+     .alpha(enabledAlpha)
      .liquidGlass(
       shape = shape,
       tone = GlassTone.PILL,
@@ -1033,11 +1095,12 @@ fun LiquidGlassFloatingHeader(
     tone = GlassTone.FLOATING_BAR,
     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
    ) {
-    Text(
+    AnimatedValueText(
      stringResource(title),
      style = titleStyle,
      maxLines = 1,
-     overflow = TextOverflow.Ellipsis
+     overflow = TextOverflow.Ellipsis,
+     label = "glass-header-title"
     )
    }
   }
@@ -1051,9 +1114,23 @@ fun LiquidGlassFloatingHeader(
 
 @Composable
 fun LiquidGlassSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+ val instant = LocalReducedMotion.current || LocalInspectionMode.current
+ val slidePx = with(LocalDensity.current) { 14.dp.toPx() }
  SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+  val offsetProgress = remember(data) { Animatable(if (instant) 1f else 0f) }
+  LaunchedEffect(data, instant) {
+   if (instant) offsetProgress.snapTo(1f)
+   else offsetProgress.animateTo(1f, enterSpec(false, MotionTokens.StandardMs))
+  }
   LiquidGlassSurface(
-   modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 520.dp),
+   modifier = Modifier
+    .padding(horizontal = 16.dp, vertical = 8.dp)
+    .widthIn(max = 520.dp)
+    .graphicsLayer {
+     val p = offsetProgress.value
+     alpha = p
+     translationY = (1f - p) * slidePx
+    },
    shape = RoundedCornerShape(24.dp),
    tone = GlassTone.FLOATING_BAR,
    refract = true,
@@ -1096,7 +1173,7 @@ fun AppSwitch(
  val pressed by interactions.collectIsPressedAsState()
  val animSpec = motionSpec<Float>(reduced, 180)
  val colorSpec = motionSpec<Color>(reduced, 180)
- val dpSpec = motionSpec<Dp>(reduced, 180)
+ val dpSpring = softSpring(reduced, Dp.VisibilityThreshold)
 
  val accent = MaterialTheme.colorScheme.primary
  val trackFill by animateColorAsState(
@@ -1119,12 +1196,12 @@ fun AppSwitch(
  )
  val thumbWidth by animateDpAsState(
   if (pressed && !reduced && onCheckedChange != null) 27.dp else 24.dp,
-  animationSpec = dpSpec,
+  animationSpec = dpSpring,
   label = "glass-switch-thumb-w"
  )
  val thumbOffset by animateDpAsState(
   if (checked) (44.dp - thumbWidth) else 0.dp,
-  animationSpec = dpSpec,
+  animationSpec = dpSpring,
   label = "glass-switch-offset"
  )
  val thumbGlow by animateFloatAsState(if (checked) 1f else 0f, animationSpec = animSpec, label = "glass-switch-glow")
@@ -1228,9 +1305,13 @@ fun AppSegmentedRow(
    .padding(3.dp)
  ) {
   val slotWidth = if (labels.isEmpty()) 0.dp else maxWidth / labels.size
-  val thumbOffset by animateDpAsState(slotWidth * safeIndex, motionSpec(reduced, 220), label = "glass-seg-offset")
+  val thumbOffset by animateDpAsState(slotWidth * safeIndex, softSpring(reduced, Dp.VisibilityThreshold), label = "glass-seg-offset")
   val thumbHeight = with(density) { rowHeightPx.toDp() }.coerceAtLeast(GlassMetrics.SegmentedThumbHeight)
-  val thumbTint = if (theme.dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.85f)
+  val thumbTint by animateColorAsState(
+   if (theme.dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.85f),
+   enterSpec(reduced || LocalInspectionMode.current, MotionTokens.ThemeMs),
+   label = "glass-seg-thumb-tint"
+  )
 
   if (labels.isNotEmpty()) {
    Box(
@@ -1274,9 +1355,15 @@ fun AppSegmentedRow(
      horizontalArrangement = Arrangement.Center,
      verticalAlignment = Alignment.CenterVertically
     ) {
-     if (showCheckIcon && selected) {
-      Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-      Spacer(Modifier.width(4.dp))
+     AnimatedVisibility(
+      visible = showCheckIcon && selected,
+      enter = chipIconEnter(reduced),
+      exit = chipIconExit(reduced)
+     ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+       Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+       Spacer(Modifier.width(4.dp))
+      }
      }
      Text(
       stringResource(labelRes),
@@ -1303,11 +1390,19 @@ fun AppFilterChip(
  modifier: Modifier = Modifier
 ) {
  if (!LocalLiquidGlass.current) {
-  FilterChip(selected = selected, onClick = onClick, label = label, modifier = modifier)
+  val interactions = remember { MutableInteractionSource() }
+  FilterChip(
+   selected = selected,
+   onClick = onClick,
+   label = label,
+   interactionSource = interactions,
+   modifier = modifier.pressScale(interactions)
+  )
   return
  }
  val theme = LocalLiquidGlassTheme.current
  val reduced = LocalReducedMotion.current
+ val isInspection = LocalInspectionMode.current
  val accent = MaterialTheme.colorScheme.primary
  val interactions = remember { MutableInteractionSource() }
  val pressed by interactions.collectIsPressedAsState()
@@ -1322,11 +1417,15 @@ fun AppFilterChip(
   motionSpec(reduced, 180),
   label = "glass-chip-rim"
  )
- val contentColor = if (selected) {
-  if (theme.dark) lerp(accent, Color.White, 0.72f) else MaterialTheme.colorScheme.onSurface
- } else {
-  MaterialTheme.colorScheme.onSurfaceVariant
- }
+ val contentColor by animateColorAsState(
+  if (selected) {
+   if (theme.dark) lerp(accent, Color.White, 0.72f) else MaterialTheme.colorScheme.onSurface
+  } else {
+   MaterialTheme.colorScheme.onSurfaceVariant
+  },
+  motionSpec(reduced, 180),
+  label = "glass-chip-ink"
+ )
 
  CompositionLocalProvider(LocalContentColor provides contentColor) {
   ProvideTextStyle(
@@ -1339,6 +1438,7 @@ fun AppFilterChip(
    Row(
     modifier = modifier
      .heightIn(min = GlassMetrics.ChipHeight)
+     .then(if (reduced || isInspection) Modifier else Modifier.animateContentSize(enterSpec(false, MotionTokens.FastMs)))
      .glassPressScale(interactions)
      .liquidGlass(
       shape = CircleShape,
@@ -1362,7 +1462,11 @@ fun AppFilterChip(
     horizontalArrangement = Arrangement.spacedBy(6.dp),
     verticalAlignment = Alignment.CenterVertically
    ) {
-    if (selected) {
+    AnimatedVisibility(
+     visible = selected,
+     enter = chipIconEnter(reduced),
+     exit = chipIconExit(reduced)
+    ) {
      Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = if (theme.dark) lerp(accent, Color.White, 0.65f) else accent)
     }
     label()
@@ -1378,7 +1482,12 @@ fun AppDivider(modifier: Modifier = Modifier) {
   return
  }
  val theme = LocalLiquidGlassTheme.current
- val centerColor = if (theme.dark) Color.White.copy(alpha = 0.14f) else Color(0xFF1B2338).copy(alpha = 0.10f)
+ val reduced = LocalReducedMotion.current || LocalInspectionMode.current
+ val centerColor by animateColorAsState(
+  if (theme.dark) Color.White.copy(alpha = 0.14f) else Color(0xFF1B2338).copy(alpha = 0.10f),
+  enterSpec(reduced, MotionTokens.ThemeMs),
+  label = "glass-divider"
+ )
  Box(
   modifier
    .fillMaxWidth()
@@ -1452,17 +1561,19 @@ fun AppDialogSurface(
  shape: Shape = RoundedCornerShape(28.dp),
  content: @Composable () -> Unit
 ) {
- if (!LocalLiquidGlass.current) {
-  Surface(modifier = modifier, shape = shape, color = MaterialTheme.colorScheme.surface, content = content)
-  return
- }
- LiquidGlassSurface(
-  modifier = modifier,
-  shape = RoundedCornerShape(30.dp),
-  tone = GlassTone.DIALOG,
-  cornerRadiusHint = 30.dp
- ) {
-  content()
+ AnimatedDialogEntry {
+  if (!LocalLiquidGlass.current) {
+   Surface(modifier = modifier, shape = shape, color = MaterialTheme.colorScheme.surface, content = content)
+  } else {
+   LiquidGlassSurface(
+    modifier = modifier,
+    shape = RoundedCornerShape(30.dp),
+    tone = GlassTone.DIALOG,
+    cornerRadiusHint = 30.dp
+   ) {
+    content()
+   }
+  }
  }
 }
 
@@ -1477,6 +1588,7 @@ fun AppAlertDialog(
  if (!LocalLiquidGlass.current) {
   AlertDialog(
    onDismissRequest = onDismissRequest,
+   modifier = Modifier.dialogEntryMotion(),
    title = title,
    text = text,
    confirmButton = confirmButton,

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInspectionMode
 import pasac.sleepino.R
 import pasac.sleepino.core.*
 import java.time.*
@@ -30,6 +31,7 @@ import java.util.Locale
 val SleepColor = Color(0xFFAF9CF7)
 val WorkColor = Color(0xFF7BB6EF)
 val ExerciseColor = Color(0xFFE9B27C)
+val ThinkingColor = Color(0xFFB5CF97)
 val FreeColor = Color(0xFF75CEB9)
 val EarlyColor = Color(0xFF8E9CF5)
 val LateColor = Color(0xFFF3A790)
@@ -38,21 +40,23 @@ val CardShape = RoundedCornerShape(28.dp)
 val LocalReducedMotion = staticCompositionLocalOf { false }
 private val HexAccent = Regex("#[0-9a-fA-F]{6}")
 
-internal fun <T> motionSpec(reduced: Boolean, durationMillis: Int = 220): FiniteAnimationSpec<T> =
- if (reduced) snap() else tween(durationMillis, easing = FastOutSlowInEasing)
+internal fun <T> motionSpec(reduced: Boolean, durationMillis: Int = MotionTokens.StandardMs): FiniteAnimationSpec<T> =
+ if (reduced) snap() else tween(durationMillis, easing = MotionTokens.StandardEasing)
 
 internal fun sectionEnter(reduced: Boolean): EnterTransition = if (reduced) EnterTransition.None else
- expandVertically(animationSpec = motionSpec(false), expandFrom = Alignment.Top) + fadeIn(motionSpec(false))
+ expandVertically(animationSpec = enterSpec(false, MotionTokens.StandardMs), expandFrom = Alignment.Top) +
+  fadeIn(enterSpec(false, MotionTokens.StandardMs))
 
 internal fun sectionExit(reduced: Boolean): ExitTransition = if (reduced) ExitTransition.None else
- shrinkVertically(animationSpec = motionSpec(false, 180), shrinkTowards = Alignment.Top) + fadeOut(motionSpec(false, 150))
+ shrinkVertically(animationSpec = exitSpec(false, MotionTokens.ExitMs), shrinkTowards = Alignment.Top) +
+  fadeOut(exitSpec(false, MotionTokens.FastMs))
 
 @Composable internal fun Modifier.pressScale(interactionSource: InteractionSource): Modifier {
  val pressed by interactionSource.collectIsPressedAsState()
  val reduced = LocalReducedMotion.current
  val scale = animateFloatAsState(
   if (pressed && !reduced) 0.975f else 1f,
-  animationSpec = motionSpec(reduced, if (pressed) 90 else 160),
+  animationSpec = motionSpec(reduced, if (pressed) MotionTokens.PressDownMs else MotionTokens.PressReleaseMs),
   label = "button press"
  )
  return graphicsLayer { scaleX = scale.value; scaleY = scale.value }
@@ -104,11 +108,13 @@ internal fun sectionExit(reduced: Boolean): ExitTransition = if (reduced) ExitTr
  }
  val persian = if (prefs.language == "system") configuration.locales[0].language == "fa" else prefs.language == "fa"
  val typography = remember(persian) { appTypography(persian) }
+ val reduced = prefs.reduceMotion || !ValueAnimator.areAnimatorsEnabled()
+ val animatedColors = animateColorSchemeAsState(colors, reduced)
  CompositionLocalProvider(
-  LocalReducedMotion provides (prefs.reduceMotion || !ValueAnimator.areAnimatorsEnabled()),
+  LocalReducedMotion provides reduced,
   LocalLiquidGlass provides prefs.liquidGlass,
   LocalLiquidGlassTheme provides glassTheme
- ) { MaterialTheme(colorScheme=colors,typography=typography,shapes=Shapes(extraLarge=CardShape),content=content) }
+ ) { MaterialTheme(colorScheme=animatedColors,typography=typography,shapes=Shapes(extraLarge=CardShape),content=content) }
 }
 
 @OptIn(ExperimentalTextApi::class)
@@ -134,6 +140,8 @@ internal fun appTypography(persian: Boolean): Typography {
  )
 }
 @Composable fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+ val reduced = LocalReducedMotion.current || LocalInspectionMode.current
+ val panelSizeMod = if (reduced) Modifier else Modifier.animateContentSize(enterSpec(false))
  if (LocalLiquidGlass.current) {
   LiquidGlassSurface(
    modifier = modifier,
@@ -141,10 +149,12 @@ internal fun appTypography(persian: Boolean): Typography {
    tone = GlassTone.PANEL,
    cornerRadiusHint = GlassMetrics.PanelRadius
   ) {
-   Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+   Column(Modifier.padding(22.dp).then(panelSizeMod), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
   }
  } else {
-  Surface(modifier,shape=CardShape,color=MaterialTheme.colorScheme.surface) { Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp),content=content) }
+  Surface(modifier,shape=CardShape,color=MaterialTheme.colorScheme.surface) {
+   Column(Modifier.padding(22.dp).then(panelSizeMod),verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
+  }
  }
 }
 @Composable fun Eyebrow(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Text(text,style=MaterialTheme.typography.labelMedium,letterSpacing=if(LocalConfiguration.current.locales[0].language=="fa") 0.sp else 1.5.sp,color=color)
@@ -191,5 +201,5 @@ fun dateText(date: LocalDate, p: Preferences, locale: Locale, short: Boolean=fal
  val month=jalaliMonthName(d.month, locale)
  return (if(short) "" else date.dayOfWeek.getDisplayName(TextStyle.FULL,locale)+"، ")+number(d.day,p,locale)+" "+month+(if(short) "" else " "+number(d.year,p,locale))
 }
-fun kindTitle(kind: Kind?): Int = when(kind) { Kind.SLEEP->R.string.sleep;Kind.WORK->R.string.work;Kind.EXERCISE->R.string.exercise;null->R.string.free }
-fun kindColor(kind: Kind?): Color = when(kind) { Kind.SLEEP->SleepColor;Kind.WORK->WorkColor;Kind.EXERCISE->ExerciseColor;null->FreeColor }
+fun kindTitle(kind: Kind?): Int = when(kind) { Kind.SLEEP->R.string.sleep;Kind.WORK->R.string.work;Kind.EXERCISE->R.string.exercise;Kind.THINKING->R.string.thinking;null->R.string.free }
+fun kindColor(kind: Kind?): Color = when(kind) { Kind.SLEEP->SleepColor;Kind.WORK->WorkColor;Kind.EXERCISE->ExerciseColor;Kind.THINKING->ThinkingColor;null->FreeColor }
